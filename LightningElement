@@ -1,7 +1,2 @@
-const PORTFOLIO_DETAIL_TABS = [
-    { value: 'summary', label: 'Summary' },
-    { value: 'health', label: 'Health Assessments' },
-    { value: 'unhealthy', label: 'Unhealthy Apps' },
-    { value: 'domains', label: 'Domains & Categories' },
-    { value: 'waivers', label: 'Waivers' }
-];
+// Waivers dashboard count
+approvedWaiverCount = null;
