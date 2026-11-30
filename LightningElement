@@ -1,2 +1,3 @@
-// Waivers dashboard count
-approvedWaiverCount = null;
+get isWaivers() {
+    return this.currentPage === 'waivers';
+}
