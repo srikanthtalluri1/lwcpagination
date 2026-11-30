@@ -1,109 +1,401 @@
-<template>
-    <section class="waivers-page">
-        <header class="pagehead">
-            <div class="eyebrow">Practice</div>
-            <h1>{title}</h1>
-            <p class="lede">Approved architecture waiver register from Salesforce. Portfolio and application health are matched to the currently selected assessment cycle when possible.</p>
-        </header>
 
-        <template lwc:if={loading}>
-            <div class="slds-is-relative load-area"><lightning-spinner alternative-text="Loading architecture waivers" size="medium"></lightning-spinner></div>
-        </template>
-        <template lwc:if={loadError}>
-            <div class="slds-notify slds-notify_alert slds-alert_error error" role="alert">
-                <span>{loadError}</span><lightning-button variant="neutral" label="Retry" onclick={handleRefresh}></lightning-button>
-            </div>
-        </template>
-        <template lwc:if={loaded}>
-            <template lwc:if={truncated}>
-                <div class="notice" role="status">Only the first 5,000 recent waiver records were checked. Metrics may be incomplete; add server pagination if needed.</div>
-            </template>
-            <template lwc:if={hasData}>
-                <section class="kpi-grid" aria-label="Waiver register metrics">
-                    <article class="kpi navy"><div class="eyebrow">Approved Waivers</div><strong>{countDisplay}</strong><small>active exceptions on record</small></article>
-                    <article class="kpi navy"><div class="eyebrow">Standards Waived</div><strong>{standardCount}</strong><small>distinct standards</small></article>
-                    <article class="kpi gold"><div class="eyebrow">Renewed At Least Once</div><strong>{renewedDisplay}</strong><small>{percentRenewed}</small></article>
-                    <article class="kpi red"><div class="eyebrow">Renewed 2+ Times</div><strong>{agingDisplay}</strong><small>entrenched exceptions</small></article>
-                    <article class="kpi red"><div class="eyebrow">On Unhealthy Apps</div><strong>{unhealthyDisplay}</strong><small>uniquely matched to Red assessments</small></article>
-                </section>
+:host {
+    display: block;
+    color: #1e3546;
+    font-family: Arial, Helvetica, sans-serif;
+}
 
-                <section class="card" aria-label="Most-waived standards">
-                    <div class="card-heading"><h2><span class="index">01</span> Most-Waived Standards</h2><span class="note">Click a standard to filter the register</span></div>
-                    <template lwc:if={hasStandardData}>
-                        <template for:each={standardsSummary} for:item="standard">
-                            <button key={standard.key} class="standard-row" data-standard={standard.name} onclick={handleStandardOpen} title={standard.name}>
-                                <span class="standard-name">{standard.name}</span>
-                                <span class="bar-track"><span class="bar-fill" style={standard.style}></span></span>
-                                <strong>{standard.count}</strong><small>{standard.percent}%</small>
-                            </button>
-                        </template>
-                        <p class="notice">{topThreeSummary}</p>
-                    </template>
-                    <template lwc:else><p class="notice">No readable standard field is mapped. Confirm the Salesforce field API name before showing standard distribution.</p></template>
-                </section>
+/* Page Layout */
 
-                <template lwc:if={isPortfolioView}>
-                    <p class="notice">Showing approved waivers for {portfolioName}. Counts are based on the requesting portfolio recorded on each waiver.</p>
-                </template>
-                <template lwc:else>
-                    <section class="card" aria-label="Waivers by requesting portfolio">
-                        <div class="card-heading"><h2><span class="index">02</span> Waivers by Requesting Portfolio</h2><span class="note">Density uses the selected-cycle assessed application count</span></div>
-                        <div class="table-scroll"><table>
-                            <thead><tr><th>Portfolio</th><th>Waivers</th><th>Apps</th><th>Per 100 apps</th><th>Standards</th><th>2+ Renewals</th><th>Active Rnwl</th><th>Forecast Rnwl</th><th>Share</th></tr></thead>
-                            <tbody><template for:each={portfolioSummary} for:item="p">
-                                <tr key={p.name}>
-                                    <td><template lwc:if={p.known}><button class="text-link" data-portfolio={p.name} onclick={handlePortfolioOpen}>{p.name}</button></template><template lwc:else>{p.name}</template></td>
-                                    <td>{p.count}</td><td>{p.appCount}</td><td>{p.perHundred}</td><td>{p.standards}</td><td>{p.aging}</td><td>{p.active}</td><td>{p.forecast}</td>
-                                    <td class="share-cell">
-                                        <div class="share-track">
-                                            <div class="share-fill" style={p.shareStyle}></div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </template></tbody>
-                        </table></div>
-                    </section>
-                </template>
+.waivers-page {
+    width: 100%;
+    min-width: 0;
+}
 
-                <section class="card" aria-label="Waiver register">
-                    <div class="card-heading"><h2><span class="index">03</span> Waiver Register</h2><span class="note">{filteredCount} of {countDisplay} approved waivers · {linkedCount} matched applications</span></div>
-                    <div class="filters">
-                        <input class="search" type="search" value={searchText} oninput={handleSearch} aria-label="Search waivers" placeholder="Search waiver, standard, architect, domain…"/>
-                        <template lwc:if={isEnterpriseView}>
-                            <select aria-label="Filter requesting portfolio" value={selectedPortfolio} onchange={handlePortfolioFilter}>
-                                <option value="">All portfolios</option><template for:each={portfolioFilterOptions} for:item="name"><option key={name} value={name}>{name}</option></template>
-                            </select>
-                        </template>
-                        <select aria-label="Filter standard" value={selectedStandard} onchange={handleStandardFilter}>
-                            <option value="">All standards</option><template for:each={standardFilterOptions} for:item="name"><option key={name} value={name}>{name}</option></template>
-                        </select>
-                        <select aria-label="Filter renewal state" value={selectedRenewal} onchange={handleRenewalFilter}>
-                            <option value="">Any renewal state</option><template for:each={renewalFilterOptions} for:item="name"><option key={name} value={name}>{name}</option></template>
-                        </select>
-                        <lightning-button label="Reset" onclick={handleReset}></lightning-button>
-                    </div>
-                    <div class="table-scroll"><table>
-                        <thead><tr><template for:each={columns} for:item="column"><th key={column.key}><button class="sort-button" data-sort={column.key} onclick={handleSort}>{column.text}</button></th></template></tr></thead>
-                        <tbody><template for:each={pageRows} for:item="row">
-                            <tr key={row.id}>
-                                <td class="primary">{row.name}</td>
-                                <td>{row.portfolio}</td>
-                                <td>{row.domain}</td>
-                                <td><template lwc:if={row.hasStandard}><button class="text-link" data-standard={row.standard} onclick={handleStandardOpen}>{row.standard}</button></template><template lwc:else>—</template></td>
-                                <td><span class={row.renewalClass}>{row.renewalDisplay}</span></td>
-                                <td>{row.stateDisplay}</td>
-                                <td><template lwc:if={row.hasApplication}><button class="text-link" data-application={row.application} onclick={handleApplicationOpen}>{row.application}</button></template><template lwc:else><span title={row.matchState}>{row.application}</span></template></td>
-                                <td><span class={row.appHealthClass}>{row.appHealthDisplay}</span></td>
-                                <td>{row.architect}</td>
-                            </tr>
-                        </template></tbody>
-                    </table></div>
-                    <template lwc:if={showNoFilteredRows}><div class="notice">No waivers match the selected filters.</div></template>
-                    <div class="pager"><span>{pageLabel}</span><lightning-button label="Previous" onclick={handlePrevious} disabled={disablePrevious}></lightning-button><lightning-button label="Next" onclick={handleNext} disabled={disableNext}></lightning-button></div>
-                </section>
-                <p class="notice">Data quality: application health uses unique name matches within the selected assessment cycle, not a verified waiver-to-application key. Renewal/standard metrics appear only when readable Salesforce fields are found. The prototype export did not include expiry dates or compensating controls.</p>
-            </template>
-            <template lwc:else><div class="card empty">No approved architecture waivers were returned for this view. Verify waiver status values and user access in Salesforce.</div></template>
-        </template>
-    </section>
-</template>
+.pagehead {
+    margin: 0 0 24px;
+}
+
+.eyebrow {
+    text-transform: uppercase;
+    letter-spacing: .15em;
+    font-size: 11px;
+    color: #6f7f86;
+}
+
+h1,
+h2 {
+    font-family: Georgia, serif;
+    color: #17354a;
+}
+
+h1 {
+    font-size: 32px;
+    margin: 6px 0 10px;
+}
+
+h2 {
+    font-size: 20px;
+    margin: 0;
+}
+
+.lede {
+    color: #566a75;
+    max-width: 880px;
+    font-size: 14px;
+    line-height: 1.65;
+}
+
+.load-area {
+    min-height: 110px;
+}
+
+/* KPI Cards */
+
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(130px, 1fr));
+    gap: 13px;
+    margin-bottom: 18px;
+}
+
+.kpi {
+    padding: 17px 14px;
+    border: 1px solid #d7dee3;
+    border-top: 3px solid #244d63;
+    border-radius: 8px;
+    background: #fff;
+    min-width: 0;
+}
+
+.kpi strong {
+    display: block;
+    font: 700 30px Georgia, serif;
+    color: #1d3b4d;
+    margin: 10px 0 2px;
+}
+
+.kpi small {
+    color: #667984;
+    line-height: 1.4;
+    display: block;
+}
+
+.kpi.red {
+    border-top-color: #ac293e;
+}
+
+.kpi.gold {
+    border-top-color: #aa8553;
+}
+
+/* Cards */
+
+.card {
+    background: #fff;
+    border: 1px solid #d8e0e4;
+    border-radius: 8px;
+    padding: 22px 20px;
+    margin-bottom: 18px;
+    min-width: 0;
+}
+
+.card-heading {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.index {
+    font: 600 12px Arial, sans-serif;
+    color: #8e9ca4;
+    margin-right: 10px;
+}
+
+.note {
+    color: #76848d;
+    font-size: 11px;
+}
+
+/* Most-Waived Standards */
+
+.standard-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 260px) 1fr 46px 60px;
+    align-items: center;
+    gap: 15px;
+    background: transparent;
+    border: 0;
+    width: 100%;
+    text-align: left;
+    padding: 8px;
+    cursor: pointer;
+    color: #274253;
+}
+
+.standard-row:hover,
+.standard-row:focus {
+    background: #f1f7fa;
+}
+
+.standard-name {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.bar-track {
+    height: 11px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: #e9edf0;
+}
+
+.bar-fill {
+    display: block;
+    background: #4d7f8a;
+    height: 100%;
+}
+
+.standard-row strong {
+    font-size: 12px;
+}
+
+.standard-row small {
+    font-size: 11px;
+    color: #6b7c87;
+}
+
+/* Tables */
+
+.table-scroll {
+    overflow: auto;
+    width: 100%;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    min-width: 840px;
+}
+
+th {
+    background: #f4f7f8;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: #5c6e77;
+    white-space: nowrap;
+    text-align: left;
+    font-weight: 600;
+}
+
+th,
+td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #e2e8eb;
+    vertical-align: top;
+}
+
+tbody tr:hover {
+    background: #f8fafb;
+}
+
+.primary {
+    font-weight: 600;
+    color: #1e3c4f;
+    min-width: 210px;
+}
+
+/* Search and Filters */
+
+.filters {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    align-items: center;
+}
+
+.filters select,
+.filters input {
+    border: 1px solid #b9c7cf;
+    border-radius: 6px;
+    background: #fff;
+    padding: 9px 10px;
+    color: #243e4e;
+    max-width: 100%;
+    min-width: 170px;
+}
+
+.filters .search {
+    flex: 1;
+    min-width: 230px;
+}
+
+/* Buttons and Links */
+
+.sort-button,
+.text-link {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    color: #246b89;
+    font: inherit;
+    text-align: left;
+}
+
+.sort-button {
+    font-size: 12px;
+    font-weight: 600;
+    color: #51626f;
+    white-space: nowrap;
+}
+
+.text-link:hover {
+    text-decoration: underline;
+}
+
+/* Renewal Status Pills */
+
+.pill {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 4px 9px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.pill.danger {
+    background: #f9e9ea;
+    color: #a42c3d;
+}
+
+.pill.warning {
+    background: #f8efde;
+    color: #79591c;
+}
+
+.pill.muted {
+    background: #eef1f2;
+    color: #5e707c;
+}
+
+/* Application Health */
+
+.health {
+    font-weight: 600;
+    padding: 3px 6px;
+    border-radius: 4px;
+}
+
+.health.red {
+    color: #b1263e;
+    background: #fff0f1;
+}
+
+.health.yellow {
+    color: #8b671f;
+    background: #fff6e4;
+}
+
+.health.green {
+    color: #286345;
+    background: #eef8f1;
+}
+
+.health.neutral {
+    color: #66737b;
+}
+
+/* Pagination and Messages */
+
+.pager {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    color: #697c87;
+    font-size: 12px;
+}
+
+.notice {
+    background: #f5f8fa;
+    border-left: 3px solid #b1c4cf;
+    padding: 11px 13px;
+    color: #5a6d78;
+    font-size: 12px;
+    line-height: 1.5;
+    margin-top: 15px;
+}
+
+.error {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+}
+
+.empty {
+    padding: 26px;
+}
+
+/* Responsive Layout */
+
+@media (max-width: 1050px) {
+    .kpi-grid {
+        grid-template-columns: repeat(3, minmax(150px, 1fr));
+    }
+
+    .standard-row {
+        grid-template-columns: minmax(150px, 220px) 1fr 40px 52px;
+    }
+}
+
+@media (max-width: 650px) {
+    .kpi-grid {
+        grid-template-columns: repeat(2, minmax(130px, 1fr));
+    }
+
+    .card {
+        padding: 14px;
+    }
+
+    .standard-row {
+        grid-template-columns: 1fr 70px 38px 50px;
+        gap: 8px;
+    }
+
+    .standard-name {
+        font-size: 11px;
+    }
+
+    h1 {
+        font-size: 25px;
+    }
+}
+
+/* Waivers by Requesting Portfolio - Share Column */
+
+.share-cell {
+    min-width: 100px;
+    width: 120px;
+    vertical-align: middle;
+}
+
+.share-track {
+    height: 14px;
+    width: 100%;
+    background: #eef2f4;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.share-fill {
+    height: 100%;
+    background: #007899;
+    border-radius: 3px;
+}
