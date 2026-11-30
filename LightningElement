@@ -1,4 +1,7 @@
-this.template.querySelectorAll('lightning-input-field')
-    .forEach(field => {
-        console.log(field.fieldName, field.value);
-    });
+{
+    label: 'Practice',
+    items: [
+        { label: 'Standards Catalog', page: 'standards' },
+        { label: 'Waivers & Exceptions', page: 'waivers' }
+    ]
+}
