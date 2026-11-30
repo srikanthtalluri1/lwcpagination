@@ -18,7 +18,7 @@ public with sharing class TpmArchitectureHubWaiverService {
         'standard' => new List<String>{ 'Standard_Page_Title__c', 'Standard_Title__c', 'Standard_Waived__c', 'Waived_Standard__c', 'Architecture_Standard__c', 'Standard_Name__c', 'Standard__c', 'Standard_Id__c' },
         'standardPortfolio' => new List<String>{ 'Standard_Portfolio__c', 'Standard_Owning_Portfolio__c' },
         'standardDomain' => new List<String>{ 'Standard_Domain__c', 'Standard_Owning_Domain__c' },
-        'renewals' => new List<String>{ 'Renewal_Count__c', 'Number_of_Renewals__c', 'Renewals__c', 'No_of_Renewals__c' },
+        'renewals' => new List<String>{ 'Renew_Counter__c', 'Renewal_Count__c', 'Number_of_Renewals__c', 'Renewals__c', 'No_of_Renewals__c' },
         'renewalState' => new List<String>{ 'Renewal_Type__c', 'Renewal_Status__c', 'Renewal_State__c' },
         'application' => new List<String>{ 'Requesting_Application_Name__c', 'Application_Name__c', 'App_Name__c', 'Application__c' }
     };
