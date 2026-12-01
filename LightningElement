@@ -1,16 +1,20 @@
 @IsTest(SeeAllData=false)
 private class TpmArchitectureHubWaiverServiceTest {
 
-    // Same isolated test-user convention as the Technology Decision tests.
-    // Do not insert PermissionSet metadata: use permission sets already in the org.
+    // Match Technology Decision test conventions: @TestSetup test user,
+    // P4444 employee identity, System.runAs, isolated test records.
+    // Never insert PermissionSetAssignment: this org rejects that DML.
     @TestSetup
     static void setupTestData() {
-        List<Profile> standardProfiles = [
-            SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1
+        // This service performs Database.queryWithBinds(..., USER_MODE).
+        // Use an org profile that can read waiver fields without assigning a
+        // PermissionSetAssignment (that INSERT is prohibited in this sandbox).
+        List<Profile> adminProfiles = [
+            SELECT Id FROM Profile WHERE Name = 'System Administrator' LIMIT 1
         ];
-        Id profileId = standardProfiles.isEmpty()
+        Id profileId = adminProfiles.isEmpty()
             ? UserInfo.getProfileId()
-            : standardProfiles[0].Id;
+            : adminProfiles[0].Id;
 
         User testUser = new User(
             ProfileId = profileId,
@@ -28,31 +32,10 @@ private class TpmArchitectureHubWaiverServiceTest {
         );
         insert testUser;
 
-        System.runAs(testUser) {
-            // Assign the first existing waiver-related permission set.
-            // Metadata creation (INSERT PermissionSet) is not supported in tests.
-            List<String> preferredPermissions = new List<String>{
-                'See_All_Waivers', 'AWP_Approved_Read_Only',
-                'TPM_Read_Write', 'ASP_ADMIN'
-            };
-            Map<String, PermissionSet> availablePermissions =
-                new Map<String, PermissionSet>();
-            for (PermissionSet ps : [
-                SELECT Id, Name FROM PermissionSet
-                WHERE Name IN :preferredPermissions
-            ]) {
-                availablePermissions.put(ps.Name, ps);
-            }
-            for (String permissionName : preferredPermissions) {
-                if (availablePermissions.containsKey(permissionName)) {
-                    insert new PermissionSetAssignment(
-                        AssigneeId = testUser.Id,
-                        PermissionSetId = availablePermissions.get(permissionName).Id
-                    );
-                    break;
-                }
-            }
-        }
+        // No PermissionSet / PermissionSetAssignment DML in @TestSetup.
+        // Org permission sets are not necessary for pure normalization tests.
+        // The admin-level profile above supplies read access for USER_MODE
+        // waiver queries without inserting setup/metadata assignments.
 
         System.runAs(testUser) {
             // The org's AWP/Technology Decision triggers and utilities may
