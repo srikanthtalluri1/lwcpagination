@@ -1,1 +1,7 @@
-this.waiverRegisterPortfolio = '';
+handleEnterpriseWaiverRegister(event) {
+    this.waiverRegisterPortfolio = event.detail?.name || '';
+    this.selectedPortfolioName = '';
+    this.selectedPortfolioTab = 'summary';
+    this._pendingPortfolioScroll = false;
+    this.currentPage = 'waivers';
+}
