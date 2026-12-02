@@ -1,7 +1,9 @@
-handleEnterpriseWaiverRegister(event) {
-    this.waiverRegisterPortfolio = event.detail?.name || '';
-    this.selectedPortfolioName = '';
-    this.selectedPortfolioTab = 'summary';
-    this._pendingPortfolioScroll = false;
-    this.currentPage = 'waivers';
-}
+<template lwc:if={showPortfolioPageHeading}>
+    <div class="pagehead">
+        <div class="eyebrow">Assess</div>
+        <h1>Portfolio Health</h1>
+        <div class="lede">
+            Named portfolios returned by Salesforce for {activeAssessmentPeriod}.
+        </div>
+    </div>
+</template>
