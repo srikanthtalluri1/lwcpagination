@@ -1,10 +1,42 @@
-<template lwc:elseif={isWaivers}>
-    <c-tpm-architecture-hub-waivers
-        initial-portfolio-filter={waiverRegisterPortfolio}
-        applications={explorerAllRows}
-        portfolios={visiblePortfolios}
-        onportfolionavigate={handleWaiverPortfolioOpen}
-        onapplicationnavigate={handleWaiverApplicationOpen}
-        onwaiversloaded={handleWaiversLoaded}>
-    </c-tpm-architecture-hub-waivers>
-</template>
+// Temporary field mapping audit
+for (String outputKey : FIELD_CANDIDATES.keySet()) {
+
+    Map<String, Integer> usage = new Map<String, Integer>();
+
+    for (String apiName : FIELD_CANDIDATES.get(outputKey)) {
+        usage.put(apiName, 0);
+    }
+
+    for (SObject record : records) {
+        for (String apiName : matchedFields.get(outputKey)) {
+
+            Object value = firstPopulatedDisplay(
+                record,
+                new List<String>{ apiName },
+                lookupDisplayPaths,
+                referenceFieldNames
+            );
+
+            if (value != null &&
+                String.isNotBlank(String.valueOf(value))) {
+
+                usage.put(apiName, usage.get(apiName) + 1);
+                break;
+            }
+        }
+    }
+
+    for (String apiName : FIELD_CANDIDATES.get(outputKey)) {
+
+        System.debug(LoggingLevel.ERROR,
+            'FIELD AUDIT | ' + outputKey +
+            ' | ' + apiName +
+            ' | Exists: ' + describeFields.containsKey(apiName) +
+            ' | Readable: ' + matchedFields.get(outputKey).contains(apiName) +
+            ' | Used: ' + usage.get(apiName)
+        );
+    }
+}
+
+
+TpmArchitectureHubWaiverService.getApprovedWaivers();
