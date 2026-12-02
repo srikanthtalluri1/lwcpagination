@@ -1,11 +1,11 @@
-<div class="pagehead portfolio-detail-pagehead">
-
-    <div class="slds-m-bottom_small">
-        <button type="button"
-                class="breadcrumb-button"
-                onclick={handlePortfolioBack}>
-            &larr; All portfolios
-        </button>
-    </div>
-
-    <div class="eyebrow">{selectedPortfolioGroupLabel}</div>
+<template lwc:elseif={isPortfolioWaiversTab}>
+    <c-tpm-architecture-hub-waivers
+        portfolio-name={selectedPortfolioName}
+        onenterpriseregister={handleEnterpriseWaiverRegister}
+        applications={explorerAllRows}
+        portfolios={visiblePortfolios}
+        onportfolionavigate={handleWaiverPortfolioOpen}
+        onapplicationnavigate={handleWaiverApplicationOpen}
+        onwaiversloaded={handleWaiversLoaded}>
+    </c-tpm-architecture-hub-waivers>
+</template>
