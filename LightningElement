@@ -1,266 +1,162 @@
+<template>
+    <section class="waivers-page">
+        <template lwc:if={isEnterpriseView}>
+        <header class="pagehead">
+            <div class="eyebrow">Practice</div>
+            <h1>{title}</h1>
+            <p class="lede">Approved architecture waiver register from Salesforce. Portfolio and application health are matched to the currently selected assessment cycle when possible.</p>
+        </header>
+        </template>
 
-public without sharing class TpmArchitectureHubWaiverService {
-    private static final String OBJECT_API_NAME = 'AWP_Architecture_Waiver_Form__c';
-    private static final Integer ROW_LIMIT = 5000;
+        <template lwc:if={loading}>
+            <div class="slds-is-relative load-area"><lightning-spinner alternative-text="Loading architecture waivers" size="medium"></lightning-spinner></div>
+        </template>
+        <template lwc:if={loadError}>
+            <div class="slds-notify slds-notify_alert slds-alert_error error" role="alert">
+                <span>{loadError}</span><lightning-button variant="neutral" label="Retry" onclick={handleRefresh}></lightning-button>
+            </div>
+        </template>
+        <template lwc:if={loaded}>
+            <template lwc:if={truncated}>
+                <div class="notice" role="status">Only the first 5,000 recent approved waiver records were checked. Metrics may be incomplete; add server pagination if needed.</div>
+            </template>
+            <template lwc:if={hasData}>
+                <template lwc:if={isPortfolioView}>
+                    <section class="kpi-grid" aria-label="Portfolio waiver metrics">
+                        <article class="kpi navy"><div class="eyebrow">Approved Waivers</div><strong>{countDisplay}</strong><small>active exceptions</small></article>
+                        <article class="kpi navy"><div class="eyebrow">Per 100 Applications</div><strong>{portfolioDensity}</strong><small>{portfolioDensityDetail}</small></article>
+                        <article class="kpi navy"><div class="eyebrow">Standards Waived</div><strong>{standardCount}</strong><small>distinct standards</small></article>
+                        <article class="kpi red"><div class="eyebrow">Renewed 2+ Times</div><strong>{agingDisplay}</strong><small>entrenched exceptions</small></article>
+                        <article class="kpi gold"><div class="eyebrow">In Active Renewal</div><strong>{portfolioActiveDisplay}</strong><small>{portfolioForecastDetail}</small></article>
+                    </section>
+                    <div class="portfolio-chart-grid">
+                        <section class="card portfolio-chart" aria-label="Standards waived">
+                            <div class="card-heading"><h2>Standards Waived</h2><span class="note">{portfolioStandardNote}</span></div>
+                            <template lwc:if={hasPortfolioStandards}>
+                                <template for:each={portfolioStandards} for:item="item">
+                                    <div key={item.name} class="portfolio-bar-row">
+                                        <span class="standard-name" title={item.name}>{item.name}</span>
+                                        <span class="bar-track"><span class="bar-fill" style={item.style}></span></span><strong>{item.count}</strong>
+                                    </div>
+                                </template>
+                            </template>
+                            <template lwc:else><p class="note">No readable standards available.</p></template>
+                        </section>
+                        <section class="card portfolio-chart" aria-label="Requesting domains">
+                            <div class="card-heading"><h2>Requesting Domains</h2><span class="note">{portfolioDomainNote}</span></div>
+                            <template lwc:if={hasPortfolioDomains}>
+                                <template for:each={portfolioDomains} for:item="item">
+                                    <div key={item.name} class="portfolio-bar-row">
+                                        <span class="standard-name" title={item.name}>{item.name}</span>
+                                        <span class="bar-track"><span class="bar-fill" style={item.style}></span></span><strong>{item.count}</strong>
+                                    </div>
+                                </template>
+                            </template>
+                            <template lwc:else><p class="note">No readable requesting domains available.</p></template>
+                        </section>
+                    </div>
+                    <section class="card portfolio-register" aria-label="Portfolio waiver register">
+                        <div class="card-heading"><h2>Waivers Against This Portfolio</h2><span class="note">Sorted by renewal count · {linkedCount} matched to an assessed application</span></div>
+                        <div class="table-scroll register-table-frame"><table class="portfolio-waiver-table prototype-table">
+                            <thead><tr><th>Waiver</th><th>Domain</th><th>Standard Waived</th><th>Renewals</th><th>Renewal State</th><th>Assessed Application</th><th>Health</th><th>Architect</th></tr></thead>
+                            <tbody><template for:each={portfolioRows} for:item="row">
+                                <tr key={row.id}>
+                                    <td class="primary">{row.name}</td><td class="table-sub">{row.domain}</td>
+                                    <td><span class="standard-title">{row.standard}</span><template lwc:if={row.standardDetail}><div class="table-sub">{row.standardDetail}</div></template></td><td><span class={row.renewalClass}>{row.renewalDisplay}</span></td>
+                                    <td><template lwc:if={row.stateDisplay}><span class={row.stateClass}>{row.stateDisplay}</span></template></td>
+                                    <td><template lwc:if={row.hasApplication}><button class="text-link" data-application={row.application} onclick={handleApplicationOpen}>{row.application}</button><template lwc:if={row.appBarr}><div class="table-sub">{row.appBarr} BARR</div></template></template><template lwc:else><span class="table-sub" title={row.application}>unmatched</span></template></td>
+                                    <td><span class={row.appHealthClass}>{row.appHealthDisplay}</span></td><td class="table-sub">{row.architect}</td>
+                                </tr>
+                            </template></tbody>
+                        </table></div>
+                        <button class="text-link enterprise-register-link" onclick={handleEnterpriseRegister}>Open in the enterprise waiver register →</button>
+                    </section>
+                </template>
+                <template lwc:else>
+                <section class="kpi-grid" aria-label="Waiver register metrics">
+                    <article class="kpi navy"><div class="eyebrow">Approved Waivers</div><strong>{countDisplay}</strong><small>active exceptions on record</small></article>
+                    <article class="kpi navy"><div class="eyebrow">Standards Waived</div><strong>{standardCount}</strong><small>distinct standards</small></article>
+                    <article class="kpi gold"><div class="eyebrow">Renewed At Least Once</div><strong>{renewedDisplay}</strong><small>{percentRenewed}</small></article>
+                    <article class="kpi red"><div class="eyebrow">Renewed 2+ Times</div><strong>{agingDisplay}</strong><small>entrenched exceptions</small></article>
+                    <article class="kpi red"><div class="eyebrow">On Unhealthy Apps</div><strong>{unhealthyDisplay}</strong><small>uniquely matched to Red assessments</small></article>
+                </section>
 
-    @TestVisible
-    private static final Map<String, List<String>> FIELD_CANDIDATES = new Map<String, List<String>> {
-        'name' => new List<String>{ 'Name' },
-        'status' => new List<String>{ 'Status_New__c' },
-        'approvedDate' => new List<String>{ 'Approved_Date__c', 'Approval_Date__c' },
-        'portfolio' => new List<String>{ 'Requesting_Portfolio__c', 'Affected_Portfolio__c' },
-        'domain' => new List<String>{ 'Requesting_Domain__c', 'Requesting_App_Doamin__c', 'Requesting_App_Domain__c' },
-        'architect' => new List<String>{ 'Requesting_TPM__c', 'Requesting_Architect__c', 'Architect__c', 'Requested_By__c' },
-        'standard' => new List<String>{ 'Standard_Page_Title__c', 'Standard_Title__c', 'Standard_Waived__c', 'Waived_Standard__c', 'Architecture_Standard__c', 'Standard_Name__c', 'Standard__c', 'Standard_Id__c' },
-        'standardPortfolio' => new List<String>{ 'Standard_Portfolio__c', 'Standard_Owning_Portfolio__c' },
-        'standardDomain' => new List<String>{ 'Standard_Domain__c', 'Standard_Owning_Domain__c' },
-        'renewals' => new List<String>{ 'Renew_Counter__c', 'Renewal_Count__c', 'Number_of_Renewals__c', 'Renewals__c', 'No_of_Renewals__c' },
-        'expirationDate' => new List<String>{ 'Waiver_Expiration_Date__c' },
-        'application' => new List<String>{ 'Requesting_Application_Name__c', 'Application_Name__c', 'App_Name__c', 'Application__c' }
-    };
+                <section class="card" aria-label="Most-waived standards">
+                    <div class="card-heading"><h2><span class="index">01</span> Most-Waived Standards</h2><span class="note">Click a standard to filter the register</span></div>
+                    <template lwc:if={hasStandardData}>
+                        <template for:each={standardsSummary} for:item="standard">
+                            <button key={standard.key} class="standard-row" data-standard={standard.name} onclick={handleStandardOpen} title={standard.name}>
+                                <span class="standard-name">{standard.name}</span>
+                                <span class="bar-track"><span class="bar-fill" style={standard.style}></span></span>
+                                <strong>{standard.count}</strong><small>{standard.percent}%</small>
+                            </button>
+                        </template>
+                        <p class="notice">{topThreeSummary}</p>
+                    </template>
+                    <template lwc:else><p class="notice">No readable standard field is mapped. Confirm the Salesforce field API name before showing standard distribution.</p></template>
+                </section>
 
-    @AuraEnabled(cacheable=true)
-    public static Map<String, Object> getApprovedWaivers() {
-        Schema.SObjectType waiverType = Schema.getGlobalDescribe().get(OBJECT_API_NAME);
-        if (waiverType == null || !waiverType.getDescribe().isAccessible()) {
-            throw new AuraHandledException('The architecture waiver object is unavailable or not readable.');
-        }
-        Map<String, Schema.SObjectField> describeFields = waiverType.getDescribe().fields.getMap();
-        Map<String, List<String>> matchedFields = new Map<String, List<String>>();
-        Set<String> queriedFields = new Set<String>{ 'Id' };
-        // Map a lookup field API name to its readable parent relationship path.
-        Map<String, String> lookupDisplayPaths = new Map<String, String>();
-        Set<String> referenceFieldNames = new Set<String>();
-        for (String outputKey : FIELD_CANDIDATES.keySet()) {
-            List<String> matches = new List<String>();
-            for (String apiName : FIELD_CANDIDATES.get(outputKey)) {
-                if (!describeFields.containsKey(apiName)) continue;
-                Schema.DescribeFieldResult fieldInfo = describeFields.get(apiName).getDescribe();
-                if (!fieldInfo.isAccessible()) continue;
+                    <section class="card prototype-summary" aria-label="Waivers by requesting portfolio">
+                        <div class="card-heading"><h2><span class="index">02</span> Waivers by Requesting Portfolio</h2><span class="note">Density uses the selected-cycle assessed application count</span></div>
+                        <div class="table-scroll register-table-frame"><table class="prototype-table portfolio-summary-table">
+                            <thead><tr><th>Portfolio</th><th>Waivers</th><th>Apps</th><th>Per 100 apps</th><th>Standards</th><th>2+ Renewals</th><th>Active Rnwl</th><th>Forecast Rnwl</th><th>Share</th></tr></thead>
+                            <tbody><template for:each={portfolioSummary} for:item="p">
+                                <tr key={p.name}>
+                                    <td><template lwc:if={p.known}><button class="text-link" data-portfolio={p.name} onclick={handlePortfolioOpen}>{p.name}</button></template><template lwc:else>{p.name}</template></td>
+                                    <td>{p.count}</td><td>{p.appCount}</td><td>{p.perHundred}</td><td>{p.standards}</td><td>{p.aging}</td><td>{p.active}</td><td>{p.forecast}</td>
+                                    <td class="share-cell">
+                                        <div class="share-track">
+                                            <div class="share-fill" style={p.shareStyle}></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </template></tbody>
+                        </table></div>
+                    </section>
 
-                matches.add(apiName);
-                queriedFields.add(apiName);
-                if (fieldInfo.getType() == Schema.DisplayType.Reference) {
-                    referenceFieldNames.add(apiName);
-                    String path = readableLookupPath(fieldInfo, outputKey);
-                    if (String.isNotBlank(path)) {
-                        lookupDisplayPaths.put(apiName, path);
-                        queriedFields.add(path);
-                    }
-                }
-            }
-            matchedFields.put(outputKey, matches);
-        }
-        if (matchedFields.get('status').isEmpty()) {
-            throw new AuraHandledException('Read access to Status_New__c is needed to identify approved waivers.');
-        }
-        List<String> selectedFields = new List<String>(queriedFields);
-        selectedFields.sort();
-        String soql = 'SELECT ' + String.join(selectedFields, ', ') +
-            ' FROM ' + OBJECT_API_NAME + ' WHERE Status_New__c = :approvedStatus ORDER BY LastModifiedDate DESC LIMIT :rowLimit';
-        Map<String, Object> binds = new Map<String, Object>{ 'rowLimit' => ROW_LIMIT, 'approvedStatus' => 'Approved' };
-        List<SObject> records = Database.queryWithBinds(soql, binds, AccessLevel.USER_MODE);
-        List<Map<String, Object>> approvedRows = new List<Map<String, Object>>();
-        for (SObject record : records) {
-            Map<String, Object> values = new Map<String, Object>{ 'id' => record.get('Id') };
-            for (String outputKey : matchedFields.keySet()) {
-                values.put(outputKey, firstPopulatedDisplay(
-                    record, matchedFields.get(outputKey),
-                    lookupDisplayPaths, referenceFieldNames
-                ));
-            }
-            Map<String, Object> waiver = normalizeRecord(values);
-            if (isApproved((String) waiver.get('status'), waiver.get('approvedDate'))) {
-                approvedRows.add(waiver);
-            }
-        }
-        populateRequestingDomains(approvedRows);
-        return new Map<String, Object>{
-            'rows' => approvedRows,
-            'truncated' => records.size() == ROW_LIMIT,
-            'availableFields' => availableOutputFields(matchedFields)
-        };
-    }
-
-    // The existing waiver register stores requesting application domains on
-    // AWP_Waiver_Relationship__c. Do not use affected-standard domains here.
-    private static void populateRequestingDomains(List<Map<String, Object>> rows) {
-        Set<Id> waiverIds = new Set<Id>();
-        for (Map<String, Object> row : rows) {
-            if (String.isBlank((String) row.get('domain'))) waiverIds.add((Id) row.get('id'));
-        }
-        if (waiverIds.isEmpty()) return;
-        Schema.SObjectType relationType = Schema.getGlobalDescribe().get('AWP_Waiver_Relationship__c');
-        if (relationType == null || !relationType.getDescribe().isAccessible()) return;
-        Map<String, Schema.SObjectField> fields = relationType.getDescribe().fields.getMap();
-        if (!fields.containsKey('Waiver_Id__c') || !fields.get('Waiver_Id__c').getDescribe().isAccessible()) return;
-        List<String> candidates = new List<String>();
-        Set<String> selected = new Set<String>{ 'Waiver_Id__c' };
-        Map<String, String> displayPaths = new Map<String, String>();
-        Set<String> references = new Set<String>();
-        for (String apiName : new List<String>{ 'Requesting_App_Domain__c', 'Requesting_App_Doamin__c', 'Requesting_Domain__c' }) {
-            if (!fields.containsKey(apiName)) continue;
-            Schema.DescribeFieldResult field = fields.get(apiName).getDescribe();
-            if (!field.isAccessible()) continue;
-            candidates.add(apiName);
-            selected.add(apiName);
-            if (field.getType() == Schema.DisplayType.Reference) {
-                references.add(apiName);
-                String path = readableLookupPath(field, 'domain');
-                if (String.isNotBlank(path)) {
-                    displayPaths.put(apiName, path);
-                    selected.add(path);
-                }
-            }
-        }
-        if (candidates.isEmpty()) return;
-        List<SObject> related = Database.queryWithBinds(
-            'SELECT ' + String.join(new List<String>(selected), ', ') +
-            ' FROM AWP_Waiver_Relationship__c WHERE Waiver_Id__c IN :waiverIds LIMIT 10001',
-            new Map<String, Object>{ 'waiverIds' => waiverIds }, AccessLevel.USER_MODE
-        );
-        // Avoid reporting a single domain from an incomplete relationship result.
-        if (related.size() > 10000) return;
-        Map<Id, Set<String>> domains = new Map<Id, Set<String>>();
-        for (SObject relation : related) {
-            Id waiverId = (Id) relation.get('Waiver_Id__c');
-            String domain = asText(firstPopulatedDisplay(relation, candidates, displayPaths, references));
-            if (String.isBlank(domain)) continue;
-            if (!domains.containsKey(waiverId)) domains.put(waiverId, new Set<String>());
-            domains.get(waiverId).add(domain);
-        }
-        applyRequestingDomains(rows, domains);
-    }
-
-    @TestVisible
-    private static void applyRequestingDomains(
-        List<Map<String, Object>> rows, Map<Id, Set<String>> domains
-    ) {
-        for (Map<String, Object> row : rows) {
-            Set<String> names = domains.get((Id) row.get('id'));
-            if (String.isBlank((String) row.get('domain')) && names != null && names.size() == 1) {
-                row.put('domain', new List<String>(names)[0]);
-            }
-        }
-    }
-
-    @TestVisible
-    private static List<String> availableOutputFields(Map<String, List<String>> matches) {
-        List<String> output = new List<String>();
-        for (String key : matches.keySet()) {
-            if (!matches.get(key).isEmpty()) output.add(key);
-        }
-        // Renewal State is derived from the expiration date, not a picklist.
-        if (output.contains('expirationDate')) output.add('renewalState');
-        output.sort();
-        return output;
-    }
-
-    // Build an accessible related-object display-field path using Salesforce metadata.
-    // Do not assume every lookup uses the same relationship API name or Name field.
-    @TestVisible
-    private static String readableLookupPath(Schema.DescribeFieldResult fieldInfo, String outputKey) {
-        String relation = fieldInfo.getRelationshipName();
-        List<Schema.SObjectType> targets = fieldInfo.getReferenceTo();
-        if (String.isBlank(relation) || targets.size() != 1) return null;
-
-        Schema.DescribeSObjectResult target = targets[0].getDescribe();
-        if (!target.isAccessible()) return null;
-        Map<String, Schema.SObjectField> targetFields = target.fields.getMap();
-        List<String> preferred = new List<String>{ 'Name' };
-        if (outputKey == 'standard') {
-            preferred = new List<String>{
-                'Standard_Page_Title__c', 'Standard_Title__c', 'Title__c', 'Name'
-            };
-        } else if (outputKey == 'application') {
-            preferred = new List<String>{
-                'App_Name__c', 'Application_Name__c', 'Name'
-            };
-        }
-        for (String fieldName : preferred) {
-            if (!targetFields.containsKey(fieldName)) continue;
-            Schema.DescribeFieldResult displayField = targetFields.get(fieldName).getDescribe();
-            if (displayField.isAccessible() &&
-                displayField.getType() != Schema.DisplayType.Reference) {
-                return relation + '.' + fieldName;
-            }
-        }
-        return null;
-    }
-
-    // Return readable text for lookups, never a raw Salesforce ID as a label.
-    @TestVisible
-    private static Object firstPopulatedDisplay(
-        SObject record, List<String> fields, Map<String, String> displayPaths,
-        Set<String> referenceFields
-    ) {
-        for (String apiName : fields) {
-            Object raw = record.get(apiName);
-            if (raw == null || String.isBlank(String.valueOf(raw))) continue;
-            if (!referenceFields.contains(apiName)) return raw;
-
-            String path = displayPaths.get(apiName);
-            if (String.isBlank(path)) continue;
-            List<String> parts = path.split('\\.');
-            if (parts.size() != 2) continue;
-            SObject related = record.getSObject(parts[0]);
-            if (related == null) continue;
-            Object display = related.get(parts[1]);
-            if (display != null && String.isNotBlank(String.valueOf(display))) {
-                return display;
-            }
-        }
-        return null;
-    }
-
-    @TestVisible
-    private static Object firstPopulated(SObject record, List<String> fields) {
-        for (String apiName : fields) {
-            Object value = record.get(apiName);
-            if (value != null && String.isNotBlank(String.valueOf(value))) return value;
-        }
-        return null;
-    }
-
-    @TestVisible
-    private static Boolean isApproved(String status, Object approvedDate) {
-        return String.isNotBlank(status) && status.trim().equalsIgnoreCase('Approved');
-    }
-
-    @TestVisible
-    private static Map<String, Object> normalizeRecord(Map<String, Object> values) {
-        Object renewalValue = values.get('renewals');
-        Decimal renewalCount;
-        if (renewalValue != null && String.isNotBlank(String.valueOf(renewalValue))) {
-            String numericValue = String.valueOf(renewalValue).trim();
-            if (Pattern.matches('^[0-9]+([.][0-9]+)?$', numericValue)) {
-                renewalCount = Decimal.valueOf(numericValue);
-            }
-        }
-        // Only future expiration dates are classified as Forecasted Renewal.
-        // Today, past dates and null dates intentionally have no Renewal State.
-        Date expirationDate = (Date) values.get('expirationDate');
-        String renewalState = expirationDate != null && expirationDate > Date.today()
-            ? 'Forecasted Renewal'
-            : '';
-        return new Map<String, Object>{
-            'id' => values.get('id'),
-            'name' => asText(values.get('name')),
-            'status' => asText(values.get('status')),
-            'approvedDate' => values.get('approvedDate'),
-            'portfolio' => asText(values.get('portfolio')),
-            'domain' => asText(values.get('domain')),
-            'architect' => asText(values.get('architect')),
-            'standard' => asText(values.get('standard')),
-            'standardPortfolio' => asText(values.get('standardPortfolio')),
-            'standardDomain' => asText(values.get('standardDomain')),
-            'renewals' => renewalCount,
-            'renewalState' => renewalState,
-            'application' => asText(values.get('application'))
-        };
-    }
-
-    private static String asText(Object value) {
-        return value == null ? '' : String.valueOf(value).trim();
-    }
-}
+                <section class="enterprise-register" aria-label="Waiver register">
+                    <div class="card-heading"><h2><span class="index">03</span> Waiver Register</h2><span class="note">{countDisplay} approved waivers · {linkedCount} matched to an assessed application</span></div>
+                    <div class="filters">
+                        <input class="search" type="search" value={searchText} oninput={handleSearch} aria-label="Search waivers" placeholder="Search waiver, standard, architect, domain…"/>
+                        <template lwc:if={isEnterpriseView}>
+                            <select class="portfolio-filter" aria-label="Filter requesting portfolio" value={selectedPortfolio} onchange={handlePortfolioFilter}>
+                                <option value="">All portfolios</option><template for:each={portfolioFilterOptions} for:item="name"><option key={name} value={name}>{name}</option></template>
+                            </select>
+                        </template>
+                        <select aria-label="Filter standard" value={selectedStandard} onchange={handleStandardFilter}>
+                            <option value="">All standards</option><template for:each={standardFilterOptions} for:item="name"><option key={name} value={name}>{name}</option></template>
+                        </select>
+                        <select aria-label="Filter renewal state" value={selectedRenewal} onchange={handleRenewalFilter}>
+                            <option value="">Any renewal state</option><template for:each={renewalFilterOptions} for:item="name"><option key={name} value={name}>{name}</option></template>
+                        </select>
+                        <button type="button" class="register-reset" onclick={handleReset}>Reset</button>
+                        <span class="register-count"><strong>{filteredCount}</strong> of {countDisplay} waivers</span>
+                    </div>
+                    <div class="table-scroll register-table-frame"><table class="prototype-table enterprise-waiver-table">
+                        <thead><tr><template for:each={columns} for:item="column"><th key={column.key}><button class="sort-button" data-sort={column.key} onclick={handleSort}>{column.text}</button></th></template></tr></thead>
+                        <tbody><template for:each={pageRows} for:item="row">
+                            <tr key={row.id}>
+                                <td class="primary">{row.name}</td>
+                                <td>{row.portfolio}</td>
+                                <td class="table-sub">{row.domain}</td>
+                                <td><template lwc:if={row.hasStandard}><button class="text-link" data-standard={row.standard} onclick={handleStandardOpen}>{row.standard}</button></template><template lwc:else>—</template><template lwc:if={row.standardDetail}><div class="table-sub">{row.standardDetail}</div></template></td>
+                                <td><span class={row.renewalClass}>{row.renewalDisplay}</span></td>
+                                <td><template lwc:if={row.stateDisplay}><span class={row.stateClass}>{row.stateDisplay}</span></template></td>
+                                <td><template lwc:if={row.hasApplication}><button class="text-link" data-application={row.application} onclick={handleApplicationOpen}>{row.application}</button><template lwc:if={row.appBarr}><div class="table-sub">{row.appBarr} BARR</div></template></template><template lwc:else><span class="table-sub" title={row.application}>unmatched</span></template></td>
+                                <td><span class={row.appHealthClass}>{row.appHealthDisplay}</span></td>
+                                <td class="table-sub">{row.architect}</td>
+                            </tr>
+                        </template></tbody>
+                    </table></div>
+                    <template lwc:if={showNoFilteredRows}><div class="notice">No waivers match the selected filters.</div></template>
+                    <div class="pager"><span>{pageLabel}</span><lightning-button label="Previous" onclick={handlePrevious} disabled={disablePrevious}></lightning-button><lightning-button label="Next" onclick={handleNext} disabled={disableNext}></lightning-button></div>
+                </section>
+                <p class="notice">Data quality: application health uses unique name matches within the selected assessment cycle, not a verified waiver-to-application key. Renewal/standard metrics appear only when readable Salesforce fields are found. The prototype export did not include expiry dates or compensating controls.</p>
+                </template>
+            </template>
+            <template lwc:else><div class="card empty">No approved architecture waivers were returned for this view. Verify waiver status values and user access in Salesforce.
+                <template lwc:if={isPortfolioView}><div><button class="text-link enterprise-register-link" onclick={handleEnterpriseRegister}>Open in the enterprise waiver register →</button></div></template>
+            </div></template>
+        </template>
+    </section>
+</template>
