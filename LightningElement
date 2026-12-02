@@ -1,1 +1,3 @@
-waiverRegisterPortfolio = '';
+get showPortfolioPageHeading() {
+    return !(this.isPortfolioDetailView && this.isPortfolioWaiversTab);
+}
