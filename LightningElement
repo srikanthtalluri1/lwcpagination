@@ -1,9 +1,11 @@
-<template lwc:if={showPortfolioPageHeading}>
-    <div class="pagehead">
-        <div class="eyebrow">Assess</div>
-        <h1>Portfolio Health</h1>
-        <div class="lede">
-            Named portfolios returned by Salesforce for {activeAssessmentPeriod}.
-        </div>
+<div class="pagehead portfolio-detail-pagehead">
+
+    <div class="slds-m-bottom_small">
+        <button type="button"
+                class="breadcrumb-button"
+                onclick={handlePortfolioBack}>
+            &larr; All portfolios
+        </button>
     </div>
-</template>
+
+    <div class="eyebrow">{selectedPortfolioGroupLabel}</div>
