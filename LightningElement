@@ -1,7 +1,6 @@
-<template lwc:elseif={isPortfolioWaiversTab}>
+<template lwc:elseif={isWaivers}>
     <c-tpm-architecture-hub-waivers
-        portfolio-name={selectedPortfolioName}
-        onenterpriseregister={handleEnterpriseWaiverRegister}
+        initial-portfolio-filter={waiverRegisterPortfolio}
         applications={explorerAllRows}
         portfolios={visiblePortfolios}
         onportfolionavigate={handleWaiverPortfolioOpen}
