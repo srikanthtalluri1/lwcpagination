@@ -1,73 +1,18 @@
-List<String> objectNames = new List<String>{
-    'TPM_Technology_Decision__c',
-    'TechnologyDecision__c'
-};
-
-Map<String, Schema.SObjectType> globalDescribe =
-    Schema.getGlobalDescribe();
-
-for (String objectName : objectNames) {
-
-    if (!globalDescribe.containsKey(objectName)) {
-        System.debug(LoggingLevel.ERROR,
-            'OBJECT NOT FOUND | ' + objectName);
-        continue;
-    }
-
-    Map<String, Schema.SObjectField> fields =
-        globalDescribe.get(objectName)
-            .getDescribe()
-            .fields.getMap();
-
-    List<String> fieldNames =
-        new List<String>(fields.keySet());
-
-    fieldNames.sort();
-
-    System.debug(LoggingLevel.ERROR,
-        'OBJECT | ' + objectName +
-        ' | TOTAL FIELDS | ' + fields.size());
-
-    for (String fieldName : fieldNames) {
-
-        Schema.DescribeFieldResult field =
-            fields.get(fieldName).getDescribe();
-
-        System.debug(LoggingLevel.ERROR,
-            'FIELD | ' + objectName +
-            ' | API: ' + field.getName() +
-            ' | Label: ' + field.getLabel() +
-            ' | Type: ' + field.getType() +
-            ' | Relationship: ' +
-                field.getRelationshipName()
-        );
-
-        if (field.getType() ==
-            Schema.DisplayType.Picklist ||
-            field.getType() ==
-            Schema.DisplayType.MultiPicklist) {
-
-            for (Schema.PicklistEntry entry :
-                field.getPicklistValues()) {
-
-                System.debug(LoggingLevel.ERROR,
-                    'PICKLIST | ' + objectName +
-                    ' | Field: ' + field.getName() +
-                    ' | Label: ' + entry.getLabel() +
-                    ' | Value: ' + entry.getValue() +
-                    ' | Active: ' + entry.isActive()
-                );
-            }
-        }
-    }
-}
-
-
-
-SELECT COUNT()
+SELECT Id,
+       Name,
+       Decision_Name__c,
+       Status__c,
+       CreatedDate,
+       Estimated_Decision_Date__c,
+       Actual_Decision_Date__c,
+       Requesting_Portfolio__c,
+       Requesting_Domain__r.Name,
+       Requesting_Domain_Architect__c,
+       Requesting_Domain_Architect_New__r.Name,
+       Requesting_Portfolio_Director__r.Name,
+       Requesting_Portfolio_Director_New__r.Name,
+       Review_Type__c
 FROM TPM_Technology_Decision__c
 WITH USER_MODE
-
-SELECT COUNT()
-FROM TechnologyDecision__c
-WITH USER_MODE
+ORDER BY CreatedDate DESC
+LIMIT 20
