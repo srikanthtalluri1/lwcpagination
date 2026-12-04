@@ -1,20 +1,204 @@
-handleExplorerSort(event) {
-    const fieldName = event.currentTarget.dataset.sort;
 
-    if (!this.explorerColumns.some(
-        (column) =>
-            column.fieldName === fieldName &&
-            column.sortable
-    )) {
-        return;
-    }
+/* Architecture Hub - Common Waivers-style tables */
 
-    const nextDirection =
-        this.explorerSortBy === fieldName &&
-        this.explorerSortDirection === 'asc'
-            ? 'desc'
-            : 'asc';
+.hub-table-frame {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    background: #fff;
+    border: 1px solid #d6d4cc;
+    border-radius: 8px;
+    overflow-x: auto;
+}
 
-    this.explorerSortBy = fieldName;
-    this.explorerSortDirection = nextDirection;
+.hub-table {
+    width: 100%;
+    border-collapse: collapse;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-size: 12.5px;
+    color: #3c3c3f;
+}
+
+.hub-table th,
+.hub-table td {
+    padding: 8px 10px;
+    vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.hub-table th {
+    background: #fff;
+    color: #566270;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    border-bottom: 2px solid #d6d4cc;
+    text-align: left;
+}
+
+.hub-table td {
+    border-bottom: 1px solid #e8e7e1;
+}
+
+.hub-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.hub-table tbody tr:hover {
+    background: #f5f5f0;
+}
+
+.hub-table .numeric-cell,
+.hub-table .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.hub-table .hub-primary,
+.hub-table .t-name,
+.hub-table .portfolio-table-open {
+    color: #003065;
+    font-weight: 600;
+}
+
+.hub-table .hub-subtext,
+.hub-table .t-sub {
+    color: #76828e;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+/* Sortable table headers */
+
+.hub-table .hub-sort-button {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.hub-table .hub-sort-button:hover {
+    color: #003065;
+}
+
+.hub-table .hub-sort-button:focus-visible {
+    outline: 2px solid #3a7ea6;
+    outline-offset: 2px;
+}
+
+.hub-sort-indicator {
+    margin-left: 4px;
+    color: #8c7f4f;
+}
+
+.hub-table .hub-row-number {
+    width: 44px;
+    color: #76828e;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Application Explorer */
+
+.hub-explorer-table {
+    min-width: 1200px;
+}
+
+.hub-explorer-table th:nth-child(2) {
+    width: 17%;
+}
+
+.hub-explorer-table th:nth-child(3),
+.hub-explorer-table th:nth-child(4) {
+    width: 12%;
+}
+
+.hub-explorer-table th:nth-child(5),
+.hub-explorer-table th:nth-child(6) {
+    width: 8%;
+}
+
+.hub-explorer-table th:nth-child(12) {
+    width: 13%;
+}
+
+/* Domain Detail by Health */
+
+.hub-domain-table {
+    min-width: 550px;
+}
+
+.hub-domain-table th:first-child {
+    width: 34%;
+}
+
+/* Unhealthy Applications */
+
+.hub-unhealthy-table {
+    min-width: 1000px;
+}
+
+.hub-unhealthy-table th:first-child {
+    width: 19%;
+}
+
+.hub-unhealthy-table th:nth-child(2) {
+    width: 14%;
+}
+
+.hub-unhealthy-table th:last-child {
+    width: 15%;
+}
+
+.portfolio-detail-summary-grid > .card {
+    min-width: 0;
+}
+
+/* Technology Health by Portfolio */
+
+.hub-table.heat {
+    border-collapse: collapse;
+    border-spacing: 0;
+}
+
+.hub-heat-table {
+    min-width: 850px;
+}
+
+.hub-table.heat th {
+    text-align: center;
+}
+
+.hub-table.heat th:first-child {
+    text-align: left;
+}
+
+.hub-table.heat td {
+    padding: 4px 6px;
+}
+
+.hub-table.heat td:first-child {
+    padding: 8px 10px;
+}
+
+.hub-table.heat .cell .dd {
+    width: auto;
+}
+
+.hub-table.heat .cnt {
+    background: transparent;
+}
+
+.hub-table.heat .portfolio-table-open {
+    overflow-wrap: anywhere;
 }
