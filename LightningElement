@@ -1,63 +1,60 @@
 
-<div class="hub-table-frame">
-    <table class="hub-table hub-explorer-table"
-           aria-label="Assessed applications">
-        <thead>
-            <tr>
-                <th scope="col" class="hub-row-number">
-                    #
-                </th>
+get explorerTableColumns() {
+    return this.explorerColumns.map((column) => {
+        const active =
+            this.explorerSortBy === column.fieldName;
 
-                <template for:each={explorerTableColumns}
-                          for:item="column">
+        return {
+            ...column,
 
-                    <th key={column.fieldName}
-                        scope="col"
-                        class={column.headerClass}
-                        aria-sort={column.ariaSort}>
+            headerClass:
+                column.type === 'number'
+                    ? 'numeric-cell'
+                    : '',
 
-                        <button type="button"
-                                class="hub-sort-button"
-                                data-sort={column.fieldName}
-                                onclick={handleExplorerSort}>
+            ariaSort: active
+                ? (this.explorerSortDirection === 'asc'
+                    ? 'ascending'
+                    : 'descending')
+                : 'none',
 
-                            {column.label}
+            sortIndicator: active
+                ? (this.explorerSortDirection === 'asc'
+                    ? '▲'
+                    : '▼')
+                : ''
+        };
+    });
+}
 
-                            <span class="hub-sort-indicator"
-                                  aria-hidden="true">
-                                {column.sortIndicator}
-                            </span>
+get explorerTableRows() {
+    return this.explorerPageRows.map((row, index) => ({
+        id: row.id,
+        rowNumber: index + 1,
 
-                        </button>
-                    </th>
+        cells: this.explorerColumns.map((column) => {
+            const value = row[column.fieldName];
 
-                </template>
-            </tr>
-        </thead>
+            const numeric = column.type === 'number';
 
-        <tbody>
-            <template for:each={explorerTableRows}
-                      for:item="row">
+            const subtext = ['domain', 'architect']
+                .includes(column.fieldName);
 
-                <tr key={row.id}>
+            return {
+                key: column.fieldName,
 
-                    <td class="hub-row-number">
-                        {row.rowNumber}
-                    </td>
+                className: numeric
+                    ? 'numeric-cell'
+                    : column.fieldName === 'name'
+                        ? 'hub-primary'
+                        : subtext
+                            ? 'hub-subtext'
+                            : '',
 
-                    <template for:each={row.cells}
-                              for:item="cell">
-
-                        <td key={cell.key}
-                            class={cell.className}>
-                            {cell.value}
-                        </td>
-
-                    </template>
-
-                </tr>
-
-            </template>
-        </tbody>
-    </table>
-</div>
+                value: numeric && typeof value === 'number'
+                    ? this.formatScore(value)
+                    : (value ?? '')
+            };
+        })
+    }));
+}
