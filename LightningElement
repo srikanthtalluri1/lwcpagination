@@ -1,3 +1,63 @@
-<div class="t-scroll hub-table-frame">
-    <table class="heat hub-table hub-heat-table"
-           aria-label="Technology health by portfolio">
+
+<div class="hub-table-frame">
+    <table class="hub-table hub-explorer-table"
+           aria-label="Assessed applications">
+        <thead>
+            <tr>
+                <th scope="col" class="hub-row-number">
+                    #
+                </th>
+
+                <template for:each={explorerTableColumns}
+                          for:item="column">
+
+                    <th key={column.fieldName}
+                        scope="col"
+                        class={column.headerClass}
+                        aria-sort={column.ariaSort}>
+
+                        <button type="button"
+                                class="hub-sort-button"
+                                data-sort={column.fieldName}
+                                onclick={handleExplorerSort}>
+
+                            {column.label}
+
+                            <span class="hub-sort-indicator"
+                                  aria-hidden="true">
+                                {column.sortIndicator}
+                            </span>
+
+                        </button>
+                    </th>
+
+                </template>
+            </tr>
+        </thead>
+
+        <tbody>
+            <template for:each={explorerTableRows}
+                      for:item="row">
+
+                <tr key={row.id}>
+
+                    <td class="hub-row-number">
+                        {row.rowNumber}
+                    </td>
+
+                    <template for:each={row.cells}
+                              for:item="cell">
+
+                        <td key={cell.key}
+                            class={cell.className}>
+                            {cell.value}
+                        </td>
+
+                    </template>
+
+                </tr>
+
+            </template>
+        </tbody>
+    </table>
+</div>
