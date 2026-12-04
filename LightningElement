@@ -1,60 +1,20 @@
+handleExplorerSort(event) {
+    const fieldName = event.currentTarget.dataset.sort;
 
-get explorerTableColumns() {
-    return this.explorerColumns.map((column) => {
-        const active =
-            this.explorerSortBy === column.fieldName;
+    if (!this.explorerColumns.some(
+        (column) =>
+            column.fieldName === fieldName &&
+            column.sortable
+    )) {
+        return;
+    }
 
-        return {
-            ...column,
+    const nextDirection =
+        this.explorerSortBy === fieldName &&
+        this.explorerSortDirection === 'asc'
+            ? 'desc'
+            : 'asc';
 
-            headerClass:
-                column.type === 'number'
-                    ? 'numeric-cell'
-                    : '',
-
-            ariaSort: active
-                ? (this.explorerSortDirection === 'asc'
-                    ? 'ascending'
-                    : 'descending')
-                : 'none',
-
-            sortIndicator: active
-                ? (this.explorerSortDirection === 'asc'
-                    ? '▲'
-                    : '▼')
-                : ''
-        };
-    });
-}
-
-get explorerTableRows() {
-    return this.explorerPageRows.map((row, index) => ({
-        id: row.id,
-        rowNumber: index + 1,
-
-        cells: this.explorerColumns.map((column) => {
-            const value = row[column.fieldName];
-
-            const numeric = column.type === 'number';
-
-            const subtext = ['domain', 'architect']
-                .includes(column.fieldName);
-
-            return {
-                key: column.fieldName,
-
-                className: numeric
-                    ? 'numeric-cell'
-                    : column.fieldName === 'name'
-                        ? 'hub-primary'
-                        : subtext
-                            ? 'hub-subtext'
-                            : '',
-
-                value: numeric && typeof value === 'number'
-                    ? this.formatScore(value)
-                    : (value ?? '')
-            };
-        })
-    }));
+    this.explorerSortBy = fieldName;
+    this.explorerSortDirection = nextDirection;
 }
