@@ -1,10 +1,18 @@
 SELECT Parent.Name,
        Field,
-       PermissionsRead
+       PermissionsRead,
+       PermissionsEdit
 FROM FieldPermissions
-WHERE Parent.Name =
+WHERE Parent.Name = 
     'IT_Architecture_Waiver_Read_Only_User'
-AND SobjectType =
-    'AWP_Architecture_Waiver_Form__c'
-AND PermissionsRead = true
-ORDER BY Field
+AND Field = 
+    'AWP_Architecture_Waiver_Form__c.Waiver_Expiration_Date__c'
+
+
+SELECT Assignee.Name,
+       Assignee.Username,
+       Assignee.Profile.Name,
+       PermissionSet.Name
+FROM PermissionSetAssignment
+WHERE PermissionSet.Name =
+    'IT_Architecture_Waiver_Read_Only_User'
