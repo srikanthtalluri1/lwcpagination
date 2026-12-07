@@ -1,15 +1,10 @@
 SELECT Parent.Name,
-       SobjectType,
-       PermissionsRead
-FROM ObjectPermissions
-WHERE SobjectType = 'AWP_Architecture_Waiver_Form__c'
-AND PermissionsRead = true
-
-
-SELECT Parent.Name,
        Field,
        PermissionsRead
 FROM FieldPermissions
-WHERE SobjectType = 'AWP_Architecture_Waiver_Form__c'
-AND Field = 'AWP_Architecture_Waiver_Form__c.Status_New__c'
+WHERE Parent.Name =
+    'IT_Architecture_Waiver_Read_Only_User'
+AND SobjectType =
+    'AWP_Architecture_Waiver_Form__c'
 AND PermissionsRead = true
+ORDER BY Field
