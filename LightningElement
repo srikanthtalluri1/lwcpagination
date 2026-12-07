@@ -1,18 +1,820 @@
-SELECT Parent.Name,
-       Field,
-       PermissionsRead,
-       PermissionsEdit
-FROM FieldPermissions
-WHERE Parent.Name = 
-    'IT_Architecture_Waiver_Read_Only_User'
-AND Field = 
-    'AWP_Architecture_Waiver_Form__c.Waiver_Expiration_Date__c'
 
+@IsTest(SeeAllData=false)
+private class TpmArchitectureHubWaiverServiceTest {
 
-SELECT Assignee.Name,
-       Assignee.Username,
-       Assignee.Profile.Name,
-       PermissionSet.Name
-FROM PermissionSetAssignment
-WHERE PermissionSet.Name =
-    'IT_Architecture_Waiver_Read_Only_User'
+    @TestSetup
+    static void setupTestData() {
+
+        AWP_Confluence_Published_Standard__c standard =
+            new AWP_Confluence_Published_Standard__c(
+                Name = 'Waiver Test Standard',
+                Active__c = true,
+                Is_Zephyr__c = true,
+                Zephyr_Standard_ID__c = 'WAIVER-UNIT-001'
+            );
+
+        insert standard;
+
+        insert new List<AWP_Architecture_Waiver_Form__c>{
+            new AWP_Architecture_Waiver_Form__c(
+                Name = 'Waiver Test First Term',
+                Standard__c = standard.Id,
+                Status_New__c = 'Draft',
+                Stage__c = 'Saved',
+                Renew_Counter__c = 0,
+                Waiver_Expiration_Date__c =
+                    Date.today().addDays(90),
+                Planned_Date_of_Resolution__c =
+                    Date.today().addDays(60)
+            ),
+            new AWP_Architecture_Waiver_Form__c(
+                Name = 'Waiver Test Renewed',
+                Standard__c = standard.Id,
+                Status_New__c = 'Draft',
+                Stage__c = 'Saved',
+                Renew_Counter__c = 2,
+                Waiver_Expiration_Date__c =
+                    Date.today().addDays(120),
+                Planned_Date_of_Resolution__c =
+                    Date.today().addDays(90)
+            )
+        };
+    }
+
+    // Create a dedicated user for USER_MODE query tests.
+    private static User createWaiverQueryUser() {
+
+        Profile standardProfile = [
+            SELECT Id
+            FROM Profile
+            WHERE Name = 'Standard User'
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+
+        List<PermissionSet> waiverPermissions = [
+            SELECT Id
+            FROM PermissionSet
+            WHERE Name =
+                'IT_Architecture_Waiver_Read_Only_User'
+            AND IsOwnedByProfile = false
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+
+        System.assertEquals(
+            1,
+            waiverPermissions.size(),
+            'The Waiver read-only permission set must exist.'
+        );
+
+        User testUser = new User(
+            ProfileId = standardProfile.Id,
+            LastName = 'Waiver Hub Query Test',
+            Email = 'waiverhub.test@example.com',
+            Username = 'waiverhub.' +
+                UserInfo.getOrganizationId() + '.' +
+                String.valueOf(
+                    Crypto.getRandomLong()
+                ).replace('-', '') +
+                '@example.com',
+            Alias = 'whubusr',
+            TimeZoneSidKey = 'America/Los_Angeles',
+            EmailEncodingKey = 'UTF-8',
+            LanguageLocaleKey = 'en_US',
+            LocaleSidKey = 'en_US',
+            EmployeeNumber = 'P4444',
+            IsActive = true
+        );
+
+        insert testUser;
+
+        insert new PermissionSetAssignment(
+            AssigneeId = testUser.Id,
+            PermissionSetId = waiverPermissions[0].Id
+        );
+
+        return testUser;
+    }
+
+    // Validate effective object and field permissions.
+    private static void verifyWaiverReadAccess() {
+
+        Boolean objectRead =
+            AWP_Architecture_Waiver_Form__c.SObjectType
+                .getDescribe().isAccessible();
+
+        Boolean statusRead =
+            AWP_Architecture_Waiver_Form__c.Status_New__c
+                .getDescribe().isAccessible();
+
+        System.assert(
+            objectRead && statusRead,
+            'Waiver query test user: Object Read = ' +
+            objectRead +
+            ', Status_New__c Read = ' + statusRead
+        );
+    }
+
+    // Create test records owned by the dedicated query user.
+    private static AWP_Architecture_Waiver_Form__c
+        createOwnedDraft() {
+
+        insert new UCH_Employee__c(
+            Name = 'Waiver Hub Query Employee',
+            Employee_ID__c = 'P4444',
+            Employee_Email_Address__c =
+                'waiverhub.test@example.com',
+            Department_Description__c = 'Testing Dep 1',
+            Department_ID__c = 'Test00',
+            Active_Flag__c = 'TRUE'
+        );
+
+        AWP_Confluence_Published_Standard__c standard =
+            new AWP_Confluence_Published_Standard__c(
+                Name = 'Waiver Query Test Standard',
+                Active__c = true,
+                Is_Zephyr__c = true,
+                Zephyr_Standard_ID__c = 'WAIVER-QUERY-001'
+            );
+
+        insert standard;
+
+        AWP_Architecture_Waiver_Form__c waiver =
+            new AWP_Architecture_Waiver_Form__c(
+                Name = 'Waiver Query Test Draft',
+                Standard__c = standard.Id,
+                Status_New__c = 'Draft',
+                Stage__c = 'Saved',
+                Renew_Counter__c = 2,
+                Waiver_Expiration_Date__c =
+                    Date.today().addDays(120),
+                Planned_Date_of_Resolution__c =
+                    Date.today().addDays(90)
+            );
+
+        insert waiver;
+
+        return waiver;
+    }
+
+    // Test 1
+    @IsTest
+    static void testApprovalStatusRules() {
+
+        Test.startTest();
+
+        Boolean valid =
+            TpmArchitectureHubWaiverService.isApproved(
+                'Approved'
+            ) &&
+            TpmArchitectureHubWaiverService.isApproved(
+                ' approved '
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Draft'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Withdrawn'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Retired'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'approved - Active'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Approved Active'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Approved(Renewed)'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved('') &&
+            !TpmArchitectureHubWaiverService.isApproved(null) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Approve'
+            ) &&
+            !TpmArchitectureHubWaiverService.isApproved(
+                'Rejected'
+            );
+
+        Test.stopTest();
+
+        System.assert(
+            valid,
+            'Only supported approval states should pass.'
+        );
+    }
+
+    // Test 2
+    @IsTest
+    static void testRenewalStateUsesExpirationDate() {
+
+        Test.startTest();
+
+        String futureState =
+            (String) TpmArchitectureHubWaiverService
+                .normalizeRecord(
+                    new Map<String, Object>{
+                        'expirationDate' =>
+                            Date.today().addDays(1)
+                    }
+                ).get('renewalState');
+
+        String todayState =
+            (String) TpmArchitectureHubWaiverService
+                .normalizeRecord(
+                    new Map<String, Object>{
+                        'expirationDate' => Date.today()
+                    }
+                ).get('renewalState');
+
+        String pastState =
+            (String) TpmArchitectureHubWaiverService
+                .normalizeRecord(
+                    new Map<String, Object>{
+                        'expirationDate' =>
+                            Date.today().addDays(-1)
+                    }
+                ).get('renewalState');
+
+        String nullState =
+            (String) TpmArchitectureHubWaiverService
+                .normalizeRecord(
+                    new Map<String, Object>()
+                ).get('renewalState');
+
+        Test.stopTest();
+
+        System.assert(
+            futureState == 'Forecasted Renewal' &&
+            todayState == '' &&
+            pastState == '' &&
+            nullState == '',
+            'Only future expiration dates should display ' +
+            'Forecasted Renewal.'
+        );
+    }
+
+    // Test 3
+    @IsTest
+    static void testConfirmedRenewalFieldPriority() {
+
+        Test.startTest();
+
+        List<String> candidates =
+            TpmArchitectureHubWaiverService
+                .FIELD_CANDIDATES.get('renewals');
+
+        Test.stopTest();
+
+        System.assertEquals(
+            'Renew_Counter__c',
+            candidates[0],
+            'Renew_Counter__c must be the primary source.'
+        );
+    }
+
+    // Test 4
+    @IsTest
+    static void testNormalizeRenewedWaiver() {
+
+        Test.startTest();
+
+        Map<String, Object> result =
+            TpmArchitectureHubWaiverService.normalizeRecord(
+                new Map<String, Object>{
+                    'name' => '  Test Waiver  ',
+                    'status' => 'Approved',
+                    'renewals' => '33',
+                    'portfolio' => ' Banking ',
+                    'standard' => ' Standard A '
+                }
+            );
+
+        Test.stopTest();
+
+        System.assert(
+            result.get('renewals') == Decimal.valueOf('33') &&
+            result.get('name') == 'Test Waiver' &&
+            result.get('portfolio') == 'Banking' &&
+            result.get('standard') == 'Standard A',
+            'Expected numeric renewals and trimmed values.'
+        );
+    }
+
+    // Test 5
+    @IsTest
+    static void testNormalizeMissingOrInvalidRenewals() {
+
+        Test.startTest();
+
+        Map<String, Object> invalid =
+            TpmArchitectureHubWaiverService.normalizeRecord(
+                new Map<String, Object>{
+                    'renewals' => 'unknown'
+                }
+            );
+
+        Map<String, Object> blank =
+            TpmArchitectureHubWaiverService.normalizeRecord(
+                new Map<String, Object>{
+                    'renewals' => ''
+                }
+            );
+
+        Map<String, Object> missing =
+            TpmArchitectureHubWaiverService.normalizeRecord(
+                new Map<String, Object>()
+            );
+
+        Test.stopTest();
+
+        System.assert(
+            invalid.get('renewals') == null &&
+            blank.get('renewals') == null &&
+            missing.get('renewals') == null &&
+            missing.get('name') == '',
+            'Unknown renewal counts must not appear as zero.'
+        );
+    }
+
+    // Test 6
+    @IsTest
+    static void testNormalizeFractionAndZero() {
+
+        Test.startTest();
+
+        Map<String, Object> fractional =
+            TpmArchitectureHubWaiverService.normalizeRecord(
+                new Map<String, Object>{
+                    'renewals' => '2.5'
+                }
+            );
+
+        Map<String, Object> zero =
+            TpmArchitectureHubWaiverService.normalizeRecord(
+                new Map<String, Object>{
+                    'renewals' => 0
+                }
+            );
+
+        Test.stopTest();
+
+        System.assert(
+            fractional.get('renewals') ==
+                Decimal.valueOf('2.5') &&
+            zero.get('renewals') ==
+                Decimal.valueOf('0'),
+            'Normalization should preserve numeric values.'
+        );
+    }
+
+    // Test 7
+    @IsTest
+    static void testAvailableOutputFields() {
+
+        Test.startTest();
+
+        List<String> keys =
+            TpmArchitectureHubWaiverService
+                .availableOutputFields(
+                    new Map<String, List<String>>{
+                        'standard' =>
+                            new List<String>{ 'Standard__c' },
+                        'status' =>
+                            new List<String>{ 'Status_New__c' },
+                        'renewals' =>
+                            new List<String>()
+                    }
+                );
+
+        Test.stopTest();
+
+        System.assertEquals(
+            new List<String>{ 'standard', 'status' },
+            keys,
+            'Readable keys must exclude missing fields.'
+        );
+    }
+
+    // Test 8
+    @IsTest
+    static void testFirstPopulatedFieldFallback() {
+
+        Test.startTest();
+
+        Account sample =
+            new Account(Name = 'Recorded Name');
+
+        Object first =
+            TpmArchitectureHubWaiverService.firstPopulated(
+                sample,
+                new List<String>{ 'Description', 'Name' }
+            );
+
+        Object none =
+            TpmArchitectureHubWaiverService.firstPopulated(
+                sample,
+                new List<String>{ 'Description' }
+            );
+
+        Test.stopTest();
+
+        System.assert(
+            first == 'Recorded Name' && none == null,
+            'Fallback must return the first populated value.'
+        );
+    }
+
+    // Test 9
+    @IsTest
+    static void testReadableLookupPathFromMetadata() {
+
+        Test.startTest();
+
+        String regular =
+            TpmArchitectureHubWaiverService.readableLookupPath(
+                Account.ParentId.getDescribe(),
+                'architect'
+            );
+
+        String standard =
+            TpmArchitectureHubWaiverService.readableLookupPath(
+                Account.ParentId.getDescribe(),
+                'standard'
+            );
+
+        String application =
+            TpmArchitectureHubWaiverService.readableLookupPath(
+                Account.ParentId.getDescribe(),
+                'application'
+            );
+
+        String notLookup =
+            TpmArchitectureHubWaiverService.readableLookupPath(
+                Account.Name.getDescribe(),
+                'standard'
+            );
+
+        Test.stopTest();
+
+        System.assert(
+            regular == 'Parent.Name' &&
+            standard == 'Parent.Name' &&
+            application == 'Parent.Name' &&
+            notLookup == null,
+            'Accessible lookup paths must use related names.'
+        );
+    }
+
+    // Test 10
+    @IsTest
+    static void testReferenceDisplayAndFallback() {
+
+        AWP_Architecture_Waiver_Form__c sample = [
+            SELECT Id,
+                   Name,
+                   Standard__c,
+                   Standard__r.Name
+            FROM AWP_Architecture_Waiver_Form__c
+            WHERE Name = 'Waiver Test First Term'
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+
+        Test.startTest();
+
+        Object display =
+            TpmArchitectureHubWaiverService
+                .firstPopulatedDisplay(
+                    sample,
+                    new List<String>{ 'Standard__c' },
+                    new Map<String, String>{
+                        'Standard__c' => 'Standard__r.Name'
+                    },
+                    new Set<String>{ 'Standard__c' }
+                );
+
+        Object plain =
+            TpmArchitectureHubWaiverService
+                .firstPopulatedDisplay(
+                    sample,
+                    new List<String>{ 'Name' },
+                    new Map<String, String>(),
+                    new Set<String>()
+                );
+
+        Test.stopTest();
+
+        System.assert(
+            display == 'Waiver Test Standard' &&
+            plain == sample.Name,
+            'Lookup IDs must resolve to readable names.'
+        );
+    }
+
+    // Test 11
+    @IsTest
+    static void testReferenceWithoutReadableDisplay() {
+
+        AWP_Confluence_Published_Standard__c standard = [
+            SELECT Id
+            FROM AWP_Confluence_Published_Standard__c
+            WHERE Name = 'Waiver Test Standard'
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+
+        AWP_Architecture_Waiver_Form__c sample =
+            new AWP_Architecture_Waiver_Form__c(
+                Name = 'Waiver Lookup Test',
+                Standard__c = standard.Id
+            );
+
+        Test.startTest();
+
+        Object none =
+            TpmArchitectureHubWaiverService
+                .firstPopulatedDisplay(
+                    sample,
+                    new List<String>{ 'Standard__c' },
+                    new Map<String, String>(),
+                    new Set<String>{ 'Standard__c' }
+                );
+
+        Object noParent =
+            TpmArchitectureHubWaiverService
+                .firstPopulatedDisplay(
+                    sample,
+                    new List<String>{ 'Standard__c' },
+                    new Map<String, String>{
+                        'Standard__c' => 'Standard__r.Name'
+                    },
+                    new Set<String>{ 'Standard__c' }
+                );
+
+        Test.stopTest();
+
+        System.assert(
+            none == null && noParent == null,
+            'Raw lookup IDs must not be returned as labels.'
+        );
+    }
+
+    // Test 12
+    @IsTest
+    static void testWaiverFactoryCreatesRenewalCases() {
+
+        Test.startTest();
+
+        List<AWP_Architecture_Waiver_Form__c> waivers = [
+            SELECT Name,
+                   Standard__c,
+                   Renew_Counter__c,
+                   Status_New__c
+            FROM AWP_Architecture_Waiver_Form__c
+            WHERE Name LIKE 'Waiver Test%'
+            WITH SYSTEM_MODE
+            ORDER BY Renew_Counter__c
+        ];
+
+        Test.stopTest();
+
+        System.assert(
+            waivers.size() == 2 &&
+            waivers[0].Renew_Counter__c == 0 &&
+            waivers[1].Renew_Counter__c == 2 &&
+            waivers[0].Standard__c != null &&
+            waivers[1].Status_New__c == 'Draft',
+            'Setup must create two valid waiver records.'
+        );
+    }
+
+    // Test 13 - Dedicated permission-assigned test user.
+    @IsTest
+    static void testGetApprovedWaiversWithOrgUser() {
+
+        User testUser = createWaiverQueryUser();
+
+        System.runAs(testUser) {
+
+            verifyWaiverReadAccess();
+
+            AWP_Architecture_Waiver_Form__c draft =
+                createOwnedDraft();
+
+            Integer visibleDrafts = [
+                SELECT COUNT()
+                FROM AWP_Architecture_Waiver_Form__c
+                WHERE Id = :draft.Id
+                AND Status_New__c = 'Draft'
+                WITH USER_MODE
+            ];
+
+            Test.startTest();
+
+            Map<String, Object> result =
+                TpmArchitectureHubWaiverService
+                    .getApprovedWaivers();
+
+            Test.stopTest();
+
+            List<Map<String, Object>> rows =
+                (List<Map<String, Object>>) result.get('rows');
+
+            System.assert(
+                visibleDrafts == 1 &&
+                rows != null &&
+                rows.isEmpty() &&
+                result.containsKey('availableFields') &&
+                result.containsKey('truncated') &&
+                !((Boolean) result.get('truncated')),
+                'Readable drafts must be excluded from ' +
+                'the approved-only register.'
+            );
+        }
+    }
+
+    // Test 14
+    @IsTest
+    static void testConfirmedStatusAndExpirationFields() {
+
+        Test.startTest();
+
+        Map<String, List<String>> fields =
+            TpmArchitectureHubWaiverService.FIELD_CANDIDATES;
+
+        List<String> available =
+            TpmArchitectureHubWaiverService
+                .availableOutputFields(
+                    new Map<String, List<String>>{
+                        'expirationDate' =>
+                            new List<String>{
+                                'Waiver_Expiration_Date__c'
+                            }
+                    }
+                );
+
+        Test.stopTest();
+
+        System.assert(
+            fields == new Map<String, List<String>>{
+                'name' =>
+                    new List<String>{ 'Name' },
+                'status' =>
+                    new List<String>{ 'Status_New__c' },
+                'portfolio' =>
+                    new List<String>{
+                        'Requesting_Portfolio__c'
+                    },
+                'standard' =>
+                    new List<String>{
+                        'Standard_Page_Title__c',
+                        'Standard__c'
+                    },
+                'renewals' =>
+                    new List<String>{ 'Renew_Counter__c' },
+                'expirationDate' =>
+                    new List<String>{
+                        'Waiver_Expiration_Date__c'
+                    },
+                'application' =>
+                    new List<String>{ 'App_Name__c' }
+            } &&
+            available == new List<String>{
+                'expirationDate',
+                'renewalState'
+            },
+            'Only confirmed waiver field mappings are allowed.'
+        );
+    }
+
+    // Test 15
+    @IsTest
+    static void testRequestingDomainFallback() {
+
+        List<AWP_Architecture_Waiver_Form__c> waivers = [
+            SELECT Id
+            FROM AWP_Architecture_Waiver_Form__c
+            WHERE Name LIKE 'Waiver Test%'
+            WITH SYSTEM_MODE
+            ORDER BY Name
+        ];
+
+        Id firstId = waivers[0].Id;
+        Id secondId = waivers[1].Id;
+
+        List<Map<String, Object>> rows =
+            new List<Map<String, Object>>{
+                new Map<String, Object>{
+                    'id' => firstId,
+                    'domain' => ''
+                },
+                new Map<String, Object>{
+                    'id' => secondId,
+                    'domain' => ''
+                },
+                new Map<String, Object>{
+                    'id' => firstId,
+                    'domain' => 'Direct Domain'
+                }
+            };
+
+        Test.startTest();
+
+        TpmArchitectureHubWaiverService.applyRequestingDomains(
+            rows,
+            new Map<Id, Set<String>>{
+                firstId =>
+                    new Set<String>{ 'Bank Digital' },
+                secondId =>
+                    new Set<String>{
+                        'Domain A',
+                        'Domain B'
+                    }
+            }
+        );
+
+        Test.stopTest();
+
+        System.assert(
+            rows[0].get('domain') == 'Bank Digital' &&
+            rows[1].get('domain') == '' &&
+            rows[2].get('domain') == 'Direct Domain',
+            'Only a unique relationship domain should ' +
+            'fill a blank direct domain.'
+        );
+    }
+
+    // Test 16 - Dedicated permission-assigned test user.
+    @IsTest
+    static void testApprovedWaiverQueryAndForecast() {
+
+        User testUser = createWaiverQueryUser();
+
+        System.runAs(testUser) {
+
+            verifyWaiverReadAccess();
+
+            AWP_Architecture_Waiver_Form__c waiver =
+                createOwnedDraft();
+
+            waiver.Status_New__c = 'Approved';
+            waiver.Stage__c = 'Approve';
+            waiver.Waiver_Expiration_Date__c =
+                Date.today().addDays(120);
+
+            update waiver;
+
+            Boolean expirationReadable =
+                AWP_Architecture_Waiver_Form__c
+                    .Waiver_Expiration_Date__c
+                    .getDescribe().isAccessible();
+
+            Boolean counterReadable =
+                AWP_Architecture_Waiver_Form__c
+                    .Renew_Counter__c
+                    .getDescribe().isAccessible();
+
+            String expectedState = expirationReadable
+                ? 'Forecasted Renewal'
+                : '';
+
+            Decimal expectedRenewals = counterReadable
+                ? Decimal.valueOf('2')
+                : null;
+
+            Test.startTest();
+
+            Map<String, Object> response =
+                TpmArchitectureHubWaiverService
+                    .getApprovedWaivers();
+
+            Test.stopTest();
+
+            List<Map<String, Object>> rows =
+                (List<Map<String, Object>>)
+                    response.get('rows');
+
+            List<String> available =
+                (List<String>) response.get('availableFields');
+
+            System.assert(
+                rows.size() == 1 &&
+                rows[0].get('id') == waiver.Id &&
+                rows[0].get('status') == 'Approved' &&
+                rows[0].get('renewals') == expectedRenewals &&
+                rows[0].get('renewalState') == expectedState &&
+                available.contains('expirationDate') ==
+                    expirationReadable &&
+                available.contains('renewalState') ==
+                    expirationReadable &&
+                available.contains('renewals') ==
+                    counterReadable,
+                'Return the approved record and respect ' +
+                'renewal field permissions.'
+            );
+        }
+    }
+}
