@@ -1,30 +1,69 @@
-if (!stringFilterValues.isEmpty()) {
+// Waiver Export Functionality - START
+if (exportMode) {
 
-    if (fieldApiName == 'Requesting_App_Portfolio__c') {
-        fieldApiName = 'Requesting_App_Portfolio__r.Name';
-    } else if (fieldApiName == 'Requesting_App_Doamin__c') {
-        fieldApiName = 'Requesting_App_Domain__r.Name';
-    }
+    query += query.contains(' WHERE ') ? ' AND ' : ' WHERE ';
+    query += 'Waiver_Id__c != NULL ';
 
-    if (exportMode) {
+    if (exportIds == null) {
 
-        String bindName = 'exportFilter' + exportBinds.size();
+        Integer remainingRows =
+            Limits.getLimitQueryRows() - Limits.getQueryRows();
 
-        exportBinds.put(bindName, stringFilterValues);
-
-        filterQuery += fieldApiName + ' IN :' + bindName;
-
-    } else {
-
-        List<String> quotedValues = new List<String>();
-
-        for (String value : stringFilterValues) {
-            quotedValues.add(
-                '\'' + String.escapeSingleQuotes(value) + '\''
+        if (remainingRows <= 0) {
+            throw new AuraHandledException(
+                'The waiver export query limit has been reached.'
             );
         }
 
-        filterQuery += fieldApiName + ' IN (' +
-            String.join(quotedValues, ', ') + ')';
+        exportBinds.put('rowLimit', remainingRows);
+
+        String exportOrderQuery =
+            'SELECT Id ' +
+            query.substring(query.indexOf('FROM ')) +
+            ' ORDER BY ' + sortBy +
+            (sortOrder == 'asc'
+                ? ' ASC NULLS FIRST, Id ASC'
+                : ' DESC NULLS LAST, Id DESC') +
+            ' LIMIT :rowLimit';
+
+        List<AWP_Waiver_Relationship__c> orderedRows =
+            Database.queryWithBinds(
+                exportOrderQuery,
+                exportBinds,
+                AccessLevel.USER_MODE
+            );
+
+        if (orderedRows.size() == remainingRows) {
+            throw new AuraHandledException(
+                'This view exceeds the sorted export limit. ' +
+                'Please narrow the view using filters.'
+            );
+        }
+
+        List<Id> orderedIds = new List<Id>();
+
+        for (AWP_Waiver_Relationship__c row : orderedRows) {
+            orderedIds.add(row.Id);
+        }
+
+        result.put('exportOrder', orderedIds);
+
+    } else {
+
+        query += ' AND Id IN :exportIds';
+
+        exportBinds.put('exportIds', exportIds);
+
+        List<AWP_Waiver_Relationship__c> exportRecords =
+            Database.queryWithBinds(
+                query,
+                exportBinds,
+                AccessLevel.USER_MODE
+            );
+
+        result.put('waiverRecords', exportRecords);
     }
+
+    return result;
 }
+// Waiver Export Functionality - END
