@@ -1,11 +1,30 @@
-// Export bind variables
-if (exportMode) {
-    if (allOrMy == 'mywaivers') {
-        exportBinds.put('loggedInUserId', loggedInUserId);
-        exportBinds.put('loggedInUserEmpId', loggedInUserEmpId);
-    } else if (allOrMy == 'myallwaivers') {
-        exportBinds.put('loggedInUserId', loggedInUserId);
-        exportBinds.put('AppId', AppId);
-        exportBinds.put('DomainId', DomainId);
+if (!stringFilterValues.isEmpty()) {
+
+    if (fieldApiName == 'Requesting_App_Portfolio__c') {
+        fieldApiName = 'Requesting_App_Portfolio__r.Name';
+    } else if (fieldApiName == 'Requesting_App_Doamin__c') {
+        fieldApiName = 'Requesting_App_Domain__r.Name';
+    }
+
+    if (exportMode) {
+
+        String bindName = 'exportFilter' + exportBinds.size();
+
+        exportBinds.put(bindName, stringFilterValues);
+
+        filterQuery += fieldApiName + ' IN :' + bindName;
+
+    } else {
+
+        List<String> quotedValues = new List<String>();
+
+        for (String value : stringFilterValues) {
+            quotedValues.add(
+                '\'' + String.escapeSingleQuotes(value) + '\''
+            );
+        }
+
+        filterQuery += fieldApiName + ' IN (' +
+            String.join(quotedValues, ', ') + ')';
     }
 }
