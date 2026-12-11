@@ -1,4 +1,49 @@
-{
-    label: 'Requesting Application',
-    value: record => record.Requesting_Application_Name__c
-},
+const columns = [
+    {
+        label: 'Name',
+        value: record => record.Waiver_Id__r?.Name
+    },
+    {
+        label: 'Requesting Application',
+        value: record => record.Requesting_Application_Name__c
+    },
+    {
+        label: 'Affected Standard',
+        value: record => record.Standard_Title__c
+    },
+    {
+        label: 'Waiver Reason',
+        value: record => record.Waiver_Id__r?.Waiver_Reason__c
+    },
+    {
+        label: 'Status(Stage)',
+        value: record => {
+            const status = record.Waiver_Id__r?.Status_New__c;
+            const stage = record.Waiver_Id__r?.Stage__c;
+
+            const statusLabel = stageLabels[status] ?? status ?? '';
+            const stageLabel = stageLabels[stage] ?? stage ?? '';
+
+            return stageLabel
+                ? `${statusLabel} (${stageLabel})`
+                : statusLabel;
+        }
+    },
+    {
+        label: 'Waiver Expiration Date',
+        value: record => {
+            const date = record.Waiver_Id__r?.Waiver_Expiration_Date__c;
+
+            if (!date) {
+                return '';
+            }
+
+            const [year, month, day] = date.split('-');
+            return `${month}/${day}/${year}`;
+        }
+    },
+    {
+        label: 'Renew Counter',
+        value: record => record.Waiver_Id__r?.Renew_Counter__c
+    }
+];
