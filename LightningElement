@@ -1,13 +1,3 @@
- Boolean hasActiveFilter = false;
-
-
- hasActiveFilter = true;
-
-
-
- if (!hasActiveFilter && String.isBlank(searchKey)) {
-          String draftCondition =
-              '(Waiver_Id__r.Status__c != \'Draft\' OR Waiver_Id__r.Status__c = NULL) ';
-          query += (query.contains(' WHERE ') ? ' AND ' : ' WHERE ') + draftCondition;
-          countQuery += (countQuery.contains(' WHERE ') ? ' AND ' : ' WHERE ') + draftCondition;
-      }
+String draftCondition =
+        '(Waiver_Id__r.Status_New__c NOT IN (\'Retired\', \'Withdraw\', \'Rejected\') ' +
+        'OR Waiver_Id__r.Status_New__c = NULL) ';
