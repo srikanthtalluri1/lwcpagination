@@ -1,3 +1,94 @@
-String draftCondition =
-        '(Waiver_Id__r.Status_New__c NOT IN (\'Retired\', \'Withdraw\', \'Rejected\') ' +
-        'OR Waiver_Id__r.Status_New__c = NULL) ';
+/** Read-only Architecture Hub decision register. Source-specific logic is isolated
+ * in fetchDecisionRecords and normalizeDecisionRecord for future migration. */
+public with sharing class TpmArchitectureHubDecisionService {
+    private static final Integer ROW_LIMIT = 2000;
+    private static final Set<String> CLOSED_STATUSES = new Set<String>{'Approved', 'Final'};
+    private static final Set<String> CLOSED_OUTCOMES = new Set<String>{'Approved', 'Withdrawn'};
+
+    @AuraEnabled(cacheable=true)
+    public static Map<String, Object> getTechnologyDecisions() {
+        Date asOf = Date.today();
+        List<TPM_Technology_Decision__c> records = fetchDecisionRecords();
+        if (records.size() > ROW_LIMIT) {
+            throw new AuraHandledException('Decision register exceeds the supported row limit.');
+        }
+        List<Map<String, Object>> rows = new List<Map<String, Object>>();
+        for (TPM_Technology_Decision__c record : records) {
+            rows.add(normalizeDecisionRecord(record, asOf));
+        }
+        return new Map<String, Object>{
+            'rows' => rows,
+            'totalCount' => rows.size(),
+            'asOfDate' => asOf,
+            'objectApiName' => 'TPM_Technology_Decision__c'
+        };
+    }
+
+    private static List<TPM_Technology_Decision__c> fetchDecisionRecords() {
+        Integer queryLimit = ROW_LIMIT + 1;
+        return [
+            SELECT Id, Name, Status__c, Decision_Outcome__c, Archieved__c,
+                CreatedDate, Estimated_Decision_Date__c, Actual_Decision_Date__c,
+                Review_Type__c, Requesting_Portfolio__c, Requesting_Domain__r.Name,
+                Requesting_Domain_Architect__c, Requesting_Portfolio_Director__r.Name,
+                Requesting_Portfolio_Director_New__r.Name
+            FROM TPM_Technology_Decision__c
+            WITH USER_MODE
+            ORDER BY CreatedDate DESC, Id DESC
+            LIMIT :queryLimit
+        ];
+    }
+
+    @TestVisible
+    private static Map<String, Object> normalizeDecisionRecord(
+        TPM_Technology_Decision__c record, Date asOf
+    ) {
+        Date raised = record.CreatedDate == null ? null : record.CreatedDate.dateGmt();
+        Date estimated = record.Estimated_Decision_Date__c;
+        Date actual = record.Actual_Decision_Date__c;
+        Boolean archived = record.Archieved__c == true;
+        Boolean decided = isDecided(record.Status__c, record.Decision_Outcome__c, actual);
+        Boolean open = !archived && !decided;
+        String director = record.Requesting_Portfolio_Director__r?.Name;
+        if (String.isBlank(director)) {
+            director = record.Requesting_Portfolio_Director_New__r?.Name;
+        }
+        return new Map<String, Object>{
+            'id' => record.Id,
+            'title' => record.Name,
+            'status' => record.Status__c,
+            'outcome' => record.Decision_Outcome__c,
+            'archived' => archived,
+            'portfolio' => record.Requesting_Portfolio__c,
+            'domain' => record.Requesting_Domain__r?.Name,
+            'architect' => record.Requesting_Domain_Architect__c,
+            'director' => director,
+            'createdDate' => raised,
+            'estimatedDate' => estimated,
+            'actualDate' => actual,
+            'reviewType' => normalizeReviewType(record.Review_Type__c),
+            'open' => open,
+            'decided' => decided,
+            'overdue' => open && estimated != null && estimated < asOf,
+            'noTarget' => open && estimated == null && actual == null,
+            'ageDays' => raised == null ? null : Math.max(0, raised.daysBetween(asOf))
+        };
+    }
+
+    @TestVisible
+    private static Boolean isDecided(String status, String outcome, Date actualDate) {
+        return CLOSED_STATUSES.contains(status) || CLOSED_OUTCOMES.contains(outcome)
+            || actualDate != null;
+    }
+
+    @TestVisible
+    private static String normalizeReviewType(String reviewType) {
+        if (reviewType == 'Larger Review (Arch Forum Required)') {
+            return 'Arch Forum';
+        }
+        if (reviewType == 'Committee only (No Arch Forum Required)') {
+            return 'Committee only';
+        }
+        return reviewType;
+    }
+}
