@@ -1,94 +1,113 @@
-/** Read-only Architecture Hub decision register. Source-specific logic is isolated
- * in fetchDecisionRecords and normalizeDecisionRecord for future migration. */
-public with sharing class TpmArchitectureHubDecisionService {
-    private static final Integer ROW_LIMIT = 2000;
-    private static final Set<String> CLOSED_STATUSES = new Set<String>{'Approved', 'Final'};
-    private static final Set<String> CLOSED_OUTCOMES = new Set<String>{'Approved', 'Withdrawn'};
+@IsTest
+private class TpmArchitectureHubDecisionServiceTest {
+    @TestSetup
+    static void setupUser() {
+        Profile profile = [SELECT Id FROM Profile WHERE Name = 'System Administrator' WITH SYSTEM_MODE LIMIT 1];
+        insert new User(
+            ProfileId = profile.Id, LastName = 'DecisionHubTestUser',
+            Email = 'decisionhub@example.test',
+            Username = 'decisionhub.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@example.test',
+            Alias = 'tdhub', EmployeeNumber = 'P4444', IsActive = true,
+            TimeZoneSidKey = 'America/Chicago', LocaleSidKey = 'en_US',
+            EmailEncodingKey = 'UTF-8', LanguageLocaleKey = 'en_US'
+        );
+    }
 
-    @AuraEnabled(cacheable=true)
-    public static Map<String, Object> getTechnologyDecisions() {
-        Date asOf = Date.today();
-        List<TPM_Technology_Decision__c> records = fetchDecisionRecords();
-        if (records.size() > ROW_LIMIT) {
-            throw new AuraHandledException('Decision register exceeds the supported row limit.');
-        }
-        List<Map<String, Object>> rows = new List<Map<String, Object>>();
-        for (TPM_Technology_Decision__c record : records) {
-            rows.add(normalizeDecisionRecord(record, asOf));
-        }
-        return new Map<String, Object>{
-            'rows' => rows,
-            'totalCount' => rows.size(),
-            'asOfDate' => asOf,
-            'objectApiName' => 'TPM_Technology_Decision__c'
+    private static User testUser() {
+        return [SELECT Id FROM User WHERE LastName = 'DecisionHubTestUser'
+            AND EmployeeNumber = 'P4444' WITH SYSTEM_MODE LIMIT 1];
+    }
+
+    // In-memory source records avoid firing legacy decision triggers. No fake IDs.
+    private static TPM_Technology_Decision__c sample(String status, String outcome,
+        Boolean archived, Date estimated, Date actual) {
+        Map<String, Object> fields = new Map<String, Object>{
+            'Name' => 'Decision unit test', 'Status__c' => status,
+            'Decision_Outcome__c' => outcome, 'Archieved__c' => archived,
+            'CreatedDate' => '2025-12-01T12:00:00.000Z',
+            'Estimated_Decision_Date__c' => estimated, 'Actual_Decision_Date__c' => actual,
+            'Review_Type__c' => 'Larger Review (Arch Forum Required)',
+            'Requesting_Portfolio__c' => 'Test Portfolio',
+            'Requesting_Domain_Architect__c' => 'Test Architect'
         };
+        return (TPM_Technology_Decision__c) JSON.deserialize(JSON.serialize(fields), TPM_Technology_Decision__c.class);
     }
 
-    private static List<TPM_Technology_Decision__c> fetchDecisionRecords() {
-        Integer queryLimit = ROW_LIMIT + 1;
-        return [
-            SELECT Id, Name, Status__c, Decision_Outcome__c, Archieved__c,
-                CreatedDate, Estimated_Decision_Date__c, Actual_Decision_Date__c,
-                Review_Type__c, Requesting_Portfolio__c, Requesting_Domain__r.Name,
-                Requesting_Domain_Architect__c, Requesting_Portfolio_Director__r.Name,
-                Requesting_Portfolio_Director_New__r.Name
-            FROM TPM_Technology_Decision__c
-            WITH USER_MODE
-            ORDER BY CreatedDate DESC, Id DESC
-            LIMIT :queryLimit
-        ];
-    }
-
-    @TestVisible
-    private static Map<String, Object> normalizeDecisionRecord(
-        TPM_Technology_Decision__c record, Date asOf
-    ) {
-        Date raised = record.CreatedDate == null ? null : record.CreatedDate.dateGmt();
-        Date estimated = record.Estimated_Decision_Date__c;
-        Date actual = record.Actual_Decision_Date__c;
-        Boolean archived = record.Archieved__c == true;
-        Boolean decided = isDecided(record.Status__c, record.Decision_Outcome__c, actual);
-        Boolean open = !archived && !decided;
-        String director = record.Requesting_Portfolio_Director__r?.Name;
-        if (String.isBlank(director)) {
-            director = record.Requesting_Portfolio_Director_New__r?.Name;
+    @IsTest
+    static void testClosedRules() {
+        System.runAs(testUser()) {
+            Test.startTest();
+            Boolean valid = TpmArchitectureHubDecisionService.isDecided('Approved', null, null)
+                && TpmArchitectureHubDecisionService.isDecided('Final', null, null)
+                && TpmArchitectureHubDecisionService.isDecided('Ready for Final', 'Approved', null)
+                && TpmArchitectureHubDecisionService.isDecided('Draft', 'Withdrawn', null)
+                && TpmArchitectureHubDecisionService.isDecided('Review', null, Date.today())
+                && !TpmArchitectureHubDecisionService.isDecided('Proposed', null, null);
+            Test.stopTest();
+            System.assert(valid, 'Final outcomes and rulings must not count as open.');
         }
-        return new Map<String, Object>{
-            'id' => record.Id,
-            'title' => record.Name,
-            'status' => record.Status__c,
-            'outcome' => record.Decision_Outcome__c,
-            'archived' => archived,
-            'portfolio' => record.Requesting_Portfolio__c,
-            'domain' => record.Requesting_Domain__r?.Name,
-            'architect' => record.Requesting_Domain_Architect__c,
-            'director' => director,
-            'createdDate' => raised,
-            'estimatedDate' => estimated,
-            'actualDate' => actual,
-            'reviewType' => normalizeReviewType(record.Review_Type__c),
-            'open' => open,
-            'decided' => decided,
-            'overdue' => open && estimated != null && estimated < asOf,
-            'noTarget' => open && estimated == null && actual == null,
-            'ageDays' => raised == null ? null : Math.max(0, raised.daysBetween(asOf))
-        };
     }
 
-    @TestVisible
-    private static Boolean isDecided(String status, String outcome, Date actualDate) {
-        return CLOSED_STATUSES.contains(status) || CLOSED_OUTCOMES.contains(outcome)
-            || actualDate != null;
+    @IsTest
+    static void testOpenOverdue() {
+        System.runAs(testUser()) {
+            Date asOf = Date.newInstance(2026, 12, 1);
+            TPM_Technology_Decision__c record = sample('Proposed', null, false, asOf.addDays(-1), null);
+            Test.startTest();
+            Map<String, Object> row = TpmArchitectureHubDecisionService.normalizeDecisionRecord(record, asOf);
+            Test.stopTest();
+            System.assert(row.get('open') == true && row.get('overdue') == true && row.get('noTarget') == false
+                && row.get('ageDays') == 365 && row.get('architect') == 'Test Architect', 'Open and overdue record mapping.');
+        }
     }
 
-    @TestVisible
-    private static String normalizeReviewType(String reviewType) {
-        if (reviewType == 'Larger Review (Arch Forum Required)') {
-            return 'Arch Forum';
+    @IsTest
+    static void testArchiveExcludedFromWorkload() {
+        System.runAs(testUser()) {
+            Date asOf = Date.today();
+            Test.startTest();
+            Map<String, Object> row = TpmArchitectureHubDecisionService.normalizeDecisionRecord(
+                sample('Draft', null, true, null, null), asOf);
+            Test.stopTest();
+            System.assert(row.get('archived') == true && row.get('open') == false && row.get('noTarget') == false,
+                'Archived records remain visible but are not open workload.');
         }
-        if (reviewType == 'Committee only (No Arch Forum Required)') {
-            return 'Committee only';
+    }
+
+    @IsTest
+    static void testTargetBoundaries() {
+        System.runAs(testUser()) {
+            Date asOf = Date.today();
+            Test.startTest();
+            Map<String, Object> missing = TpmArchitectureHubDecisionService.normalizeDecisionRecord(sample('Draft', null, false, null, null), asOf);
+            Map<String, Object> today = TpmArchitectureHubDecisionService.normalizeDecisionRecord(sample('Review', null, false, asOf, null), asOf);
+            Map<String, Object> future = TpmArchitectureHubDecisionService.normalizeDecisionRecord(sample('Review', null, false, asOf.addDays(1), null), asOf);
+            Test.stopTest();
+            System.assert(missing.get('noTarget') == true && today.get('overdue') == false && future.get('overdue') == false,
+                'Missing, today and future dates are distinct.');
         }
-        return reviewType;
+    }
+
+    @IsTest
+    static void testReviewPaths() {
+        System.runAs(testUser()) {
+            Test.startTest();
+            Boolean valid = TpmArchitectureHubDecisionService.normalizeReviewType('Larger Review (Arch Forum Required)') == 'Arch Forum'
+                && TpmArchitectureHubDecisionService.normalizeReviewType('Committee only (No Arch Forum Required)') == 'Committee only'
+                && TpmArchitectureHubDecisionService.normalizeReviewType('Follow Up') == 'Follow Up'
+                && TpmArchitectureHubDecisionService.normalizeReviewType(null) == null;
+            Test.stopTest();
+            System.assert(valid, 'Review paths use known source values.');
+        }
+    }
+
+    @IsTest
+    static void testEmptyRegister() {
+        System.runAs(testUser()) {
+            Test.startTest();
+            Map<String, Object> result = TpmArchitectureHubDecisionService.getTechnologyDecisions();
+            Test.stopTest();
+            System.assert(result.get('totalCount') == 0 && result.get('asOfDate') == Date.today(), 'Isolated query returns an empty register.');
+        }
     }
 }
