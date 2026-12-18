@@ -1,113 +1,221 @@
-@IsTest
-private class TpmArchitectureHubDecisionServiceTest {
-    @TestSetup
-    static void setupUser() {
-        Profile profile = [SELECT Id FROM Profile WHERE Name = 'System Administrator' WITH SYSTEM_MODE LIMIT 1];
-        insert new User(
-            ProfileId = profile.Id, LastName = 'DecisionHubTestUser',
-            Email = 'decisionhub@example.test',
-            Username = 'decisionhub.' + UserInfo.getOrganizationId() + '.' + System.now().getTime() + '@example.test',
-            Alias = 'tdhub', EmployeeNumber = 'P4444', IsActive = true,
-            TimeZoneSidKey = 'America/Chicago', LocaleSidKey = 'en_US',
-            EmailEncodingKey = 'UTF-8', LanguageLocaleKey = 'en_US'
-        );
+import { LightningElement, api, wire } from 'lwc';
+import { refreshApex } from '@salesforce/apex';
+import { NavigationMixin } from 'lightning/navigation';
+import getTechnologyDecisions from '@salesforce/apex/TpmArchitectureHubDecisionService.getTechnologyDecisions';
+
+const COLORS = { navy: '#003065', red: '#960000', gold: '#8c7f4f', blue: '#3a7ea6', gray: '#a5afba', green: '#6a815e' };
+const clean = value => String(value ?? '').trim();
+const canonical = value => clean(value).toLowerCase();
+const display = value => clean(value) || '—';
+const years = days => days == null ? '—' : (days / 365).toFixed(1);
+const percent = (part, total) => total ? (part / total * 100).toFixed(0) : '0';
+const avgAge = rows => {
+    const ages = rows.filter(row => row.open && row.ageDays != null).map(row => row.ageDays);
+    return ages.length ? ages.reduce((sum, age) => sum + age, 0) / ages.length : null;
+};
+const group = (rows, field) => {
+    const grouped = new Map();
+    rows.forEach(row => {
+        const key = clean(row[field]) || 'Unassigned';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(row);
+    });
+    return [...grouped.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+};
+const statusColor = status => status === 'Approved' || status === 'Final' ? COLORS.green : status === 'Draft' ? COLORS.gray : COLORS.blue;
+const barStyle = (count, max, color) => `width:${max ? count / max * 100 : 0}%;background:${color};`;
+const oldestFirst = (a, b) => (b.ageDays ?? -1) - (a.ageDays ?? -1) || a.title.localeCompare(b.title);
+const COLS = [
+    ['title', 'Decision'], ['portfolio', 'Portfolio'], ['domain', 'Requesting Domain'],
+    ['status', 'Status'], ['reviewType', 'Review Path'], ['createdDate', 'Raised'],
+    ['targetDate', 'Target'], ['ageDays', 'Age'], ['director', 'Portfolio Director'], ['architect', 'Requesting Architect']
+];
+
+export default class TpmArchitectureHubDecisions extends NavigationMixin(LightningElement) {
+    @api portfolioName = '';
+    @api portfolios = [];
+    @api assessmentLoading = false;
+    _initialPortfolioFilter = '';
+    portfolioFilter = '';
+    search = '';
+    statusFilter = '';
+    reviewFilter = '';
+    flagFilter = '';
+    sortBy = 'ageDays';
+    sortDirection = -1;
+    rows = [];
+    asOfDate = '';
+    objectApiName = '';
+    loading = true;
+    error = '';
+    wiredResult;
+
+    @api
+    get initialPortfolioFilter() { return this._initialPortfolioFilter; }
+    set initialPortfolioFilter(value) {
+        this._initialPortfolioFilter = clean(value);
+        this.portfolioFilter = this._initialPortfolioFilter;
     }
 
-    private static User testUser() {
-        return [SELECT Id FROM User WHERE LastName = 'DecisionHubTestUser'
-            AND EmployeeNumber = 'P4444' WITH SYSTEM_MODE LIMIT 1];
+    @wire(getTechnologyDecisions)
+    wiredDecisions(result) {
+        this.wiredResult = result;
+        const { data, error } = result;
+        if (data) {
+            this.rows = this.prepareRows(data.rows || []);
+            const match = this.rows.find(row => canonical(row.portfolio) === canonical(this.portfolioFilter));
+            if (match && this.portfolioFilter) this.portfolioFilter = match.portfolio;
+            this.asOfDate = data.asOfDate;
+            this.objectApiName = data.objectApiName;
+            this.error = '';
+            this.loading = false;
+            this.dispatchEvent(new CustomEvent('decisionsloaded', { detail: { count: data.totalCount } }));
+        } else if (error) {
+            this.rows = [];
+            this.error = error.body?.message || error.message || 'Unable to load technology decisions.';
+            this.loading = false;
+        }
     }
 
-    // In-memory source records avoid firing legacy decision triggers. No fake IDs.
-    private static TPM_Technology_Decision__c sample(String status, String outcome,
-        Boolean archived, Date estimated, Date actual) {
-        Map<String, Object> fields = new Map<String, Object>{
-            'Name' => 'Decision unit test', 'Status__c' => status,
-            'Decision_Outcome__c' => outcome, 'Archieved__c' => archived,
-            'CreatedDate' => '2025-12-01T12:00:00.000Z',
-            'Estimated_Decision_Date__c' => estimated, 'Actual_Decision_Date__c' => actual,
-            'Review_Type__c' => 'Larger Review (Arch Forum Required)',
-            'Requesting_Portfolio__c' => 'Test Portfolio',
-            'Requesting_Domain_Architect__c' => 'Test Architect'
+    renderedCallback() {
+        // Keep the native selects synchronized after a reset or deep-link navigation.
+        const values = {
+            '.portfolio-filter': this.portfolioFilter,
+            '.status-filter': this.statusFilter,
+            '.review-filter': this.reviewFilter,
+            '.flag-filter': this.flagFilter
         };
-        return (TPM_Technology_Decision__c) JSON.deserialize(JSON.serialize(fields), TPM_Technology_Decision__c.class);
+        Object.entries(values).forEach(([selector, value]) => {
+            const select = this.template.querySelector(selector);
+            if (select && select.value !== value) select.value = value;
+        });
     }
 
-    @IsTest
-    static void testClosedRules() {
-        System.runAs(testUser()) {
-            Test.startTest();
-            Boolean valid = TpmArchitectureHubDecisionService.isDecided('Approved', null, null)
-                && TpmArchitectureHubDecisionService.isDecided('Final', null, null)
-                && TpmArchitectureHubDecisionService.isDecided('Ready for Final', 'Approved', null)
-                && TpmArchitectureHubDecisionService.isDecided('Draft', 'Withdrawn', null)
-                && TpmArchitectureHubDecisionService.isDecided('Review', null, Date.today())
-                && !TpmArchitectureHubDecisionService.isDecided('Proposed', null, null);
-            Test.stopTest();
-            System.assert(valid, 'Final outcomes and rulings must not count as open.');
-        }
+    prepareRows(records) {
+        const repeats = new Map();
+        const keyFor = row => clean(row.title) && clean(row.domain) ? JSON.stringify([canonical(row.domain), canonical(row.title)]) : '';
+        records.forEach(row => {
+            const key = keyFor(row);
+            if (key) repeats.set(key, (repeats.get(key) || 0) + 1);
+        });
+        return records.map(row => {
+            const age = row.ageDays;
+            const status = clean(row.status);
+            const review = clean(row.reviewType);
+            return {
+                ...row,
+                title: display(row.title), portfolio: clean(row.portfolio) || 'Unassigned',
+                domain: display(row.domain), architect: display(row.architect), director: display(row.director),
+                status: status || 'Unknown', reviewType: review || 'Unspecified',
+                repeat: Boolean(keyFor(row) && repeats.get(keyFor(row)) > 1),
+                statusClass: `pill ${status === 'Approved' || status === 'Final' ? 'green' : status === 'Proposed' ? 'gold' : ['Review', 'Ready for Final'].includes(status) ? 'blue' : 'gray'}`,
+                reviewClass: `pill ${review === 'Arch Forum' ? 'navy' : review === 'Committee only' ? 'blue' : 'gray'}`,
+                ageClass: `pill ${age >= 1095 ? 'red' : age >= 365 ? 'gold' : 'gray'}`,
+                ageDisplay: age == null ? '—' : age >= 365 ? `${years(age)} yr` : `${age} d`,
+                raisedDisplay: display(row.createdDate), targetDate: row.actualDate || row.estimatedDate || '',
+                targetDisplay: (row.actualDate || row.estimatedDate || 'none set') + (row.overdue ? ' ⚑' : ''),
+                targetClass: row.overdue ? 'sub overdue' : 'sub',
+                description: clean(row.description)
+            };
+        });
     }
 
-    @IsTest
-    static void testOpenOverdue() {
-        System.runAs(testUser()) {
-            Date asOf = Date.newInstance(2026, 12, 1);
-            TPM_Technology_Decision__c record = sample('Proposed', null, false, asOf.addDays(-1), null);
-            Test.startTest();
-            Map<String, Object> row = TpmArchitectureHubDecisionService.normalizeDecisionRecord(record, asOf);
-            Test.stopTest();
-            System.assert(row.get('open') == true && row.get('overdue') == true && row.get('noTarget') == false
-                && row.get('ageDays') == 365 && row.get('architect') == 'Test Architect', 'Open and overdue record mapping.');
+    get isPortfolio() { return Boolean(clean(this.portfolioName)); }
+    get scopeRows() { return this.isPortfolio ? this.rows.filter(row => canonical(row.portfolio) === canonical(this.portfolioName)) : this.rows; }
+    get hasRows() { return this.scopeRows.length > 0; }
+    get showContent() { return !this.loading && !this.error; }
+    get isEnterprise() { return !this.isPortfolio; }
+    get hasEnterpriseData() { return this.isEnterprise && this.hasRows; }
+    get hasPortfolioData() { return this.isPortfolio && this.hasRows; }
+    get emptyMessage() { return this.isPortfolio ? `No technology decisions recorded against ${this.portfolioName}.` : 'No technology decisions are available.'; }
+    get kpis() {
+        const rows = this.scopeRows;
+        const count = rows.length;
+        const open = rows.filter(row => row.open).length;
+        const overdue = rows.filter(row => row.overdue).length;
+        const mean = avgAge(rows);
+        const card = (label, value, detail, color = 'navy') => ({ label, value, detail, className: `kpi ${color}` });
+        const common = [card('Decisions on Record', count, 'all statuses, including archived'), card('Still Open', open, `${percent(open, count)}% of the register`, 'gold'), card('Past Target Date', overdue, 'open, estimated date elapsed', overdue ? 'red' : 'navy')];
+        if (this.isPortfolio) {
+            return [...common, card('Mean Open Age', mean == null ? '—' : `${years(mean)} yr`, avgAge(this.rows) == null ? 'enterprise: —' : `enterprise: ${years(avgAge(this.rows))} yr`, 'gold'), card('Arch Forum Route', rows.filter(row => row.reviewType === 'Arch Forum').length, 'larger review required')];
         }
+        const noTarget = rows.filter(row => row.noTarget).length;
+        return [...common, card('No Target Date', noTarget, 'open with no decision date', noTarget ? 'red' : 'navy'), card('Mean Open Age', mean == null ? '—' : `${years(mean)} yr`, `as at ${this.asOfDate}`, 'red')];
     }
 
-    @IsTest
-    static void testArchiveExcludedFromWorkload() {
-        System.runAs(testUser()) {
-            Date asOf = Date.today();
-            Test.startTest();
-            Map<String, Object> row = TpmArchitectureHubDecisionService.normalizeDecisionRecord(
-                sample('Draft', null, true, null, null), asOf);
-            Test.stopTest();
-            System.assert(row.get('archived') == true && row.get('open') == false && row.get('noTarget') == false,
-                'Archived records remain visible but are not open workload.');
-        }
+    get lifecycleBars() {
+        const groups = group(this.scopeRows, 'status');
+        const max = groups[0]?.[1].length || 1;
+        return groups.map(([name, rows]) => ({ name, count: rows.length, share: this.scopeRows.length ? (rows.length / this.scopeRows.length * 100).toFixed(1) + '%' : '0%', style: barStyle(rows.length, max, statusColor(name)) }));
     }
-
-    @IsTest
-    static void testTargetBoundaries() {
-        System.runAs(testUser()) {
-            Date asOf = Date.today();
-            Test.startTest();
-            Map<String, Object> missing = TpmArchitectureHubDecisionService.normalizeDecisionRecord(sample('Draft', null, false, null, null), asOf);
-            Map<String, Object> today = TpmArchitectureHubDecisionService.normalizeDecisionRecord(sample('Review', null, false, asOf, null), asOf);
-            Map<String, Object> future = TpmArchitectureHubDecisionService.normalizeDecisionRecord(sample('Review', null, false, asOf.addDays(1), null), asOf);
-            Test.stopTest();
-            System.assert(missing.get('noTarget') == true && today.get('overdue') == false && future.get('overdue') == false,
-                'Missing, today and future dates are distinct.');
-        }
+    get yearBars() {
+        const groups = group(this.scopeRows.map(row => ({ year: row.createdDate?.slice(0, 4) || 'Unknown' })), 'year');
+        const max = groups[0]?.[1].length || 1;
+        return groups.sort((a, b) => a[0].localeCompare(b[0])).map(([name, rows]) => ({ name, count: rows.length, style: barStyle(rows.length, max, Number(name) <= 2022 ? COLORS.red : Number(name) <= 2024 ? COLORS.gold : COLORS.blue) }));
     }
-
-    @IsTest
-    static void testReviewPaths() {
-        System.runAs(testUser()) {
-            Test.startTest();
-            Boolean valid = TpmArchitectureHubDecisionService.normalizeReviewType('Larger Review (Arch Forum Required)') == 'Arch Forum'
-                && TpmArchitectureHubDecisionService.normalizeReviewType('Committee only (No Arch Forum Required)') == 'Committee only'
-                && TpmArchitectureHubDecisionService.normalizeReviewType('Follow Up') == 'Follow Up'
-                && TpmArchitectureHubDecisionService.normalizeReviewType(null) == null;
-            Test.stopTest();
-            System.assert(valid, 'Review paths use known source values.');
-        }
+    get domainBars() {
+        const groups = group(this.scopeRows, 'domain');
+        const max = groups[0]?.[1].length || 1;
+        return groups.map(([name, rows]) => ({ name, count: rows.length, style: barStyle(rows.length, max, COLORS.gray) }));
     }
-
-    @IsTest
-    static void testEmptyRegister() {
-        System.runAs(testUser()) {
-            Test.startTest();
-            Map<String, Object> result = TpmArchitectureHubDecisionService.getTechnologyDecisions();
-            Test.stopTest();
-            System.assert(result.get('totalCount') == 0 && result.get('asOfDate') == Date.today(), 'Isolated query returns an empty register.');
-        }
+    get lifecycleNote() {
+        const decided = this.scopeRows.filter(row => row.decided).length;
+        const archived = this.scopeRows.filter(row => row.archived).length;
+        return `${decided} records have a ruling or completed status; ${archived} are archived. Archived and resolved records are excluded from open workload.`;
     }
+    get intakeNote() { return `${this.scopeRows.filter(row => row.open && row.ageDays >= 1095).length} open decisions were raised three or more years ago.`; }
+    get portfolioSummary() {
+        const groups = group(this.rows, 'portfolio');
+        const max = groups[0]?.[1].length || 1;
+        return groups.map(([name, rows]) => {
+            const match = (this.portfolios || []).find(p => canonical(p.name) === canonical(name));
+            const apps = !this.assessmentLoading && match && Number.isFinite(match.count) ? match.count : null;
+            return { name, count: rows.length, apps: apps ?? '—', per100: apps > 0 ? (rows.length / apps * 100).toFixed(1) : '—', open: rows.filter(r => r.open).length, overdue: rows.filter(r => r.overdue).length, meanAge: years(avgAge(rows)), overdueClass: rows.some(r => r.overdue) ? 'num overdue' : 'num', forum: rows.filter(r => r.reviewType === 'Arch Forum').length, shareStyle: barStyle(rows.length, max, COLORS.gray), canNavigate: Boolean(match) && !this.assessmentLoading };
+        });
+    }
+    get oldestRows() { return this.scopeRows.filter(row => row.open && row.ageDays != null).sort(oldestFirst).slice(0, 15); }
+    get portfolioRows() { return [...this.scopeRows].sort(oldestFirst); }
+    get optionsPortfolio() { return this.options('portfolio', 'All portfolios', this.portfolioFilter); }
+    get optionsStatus() { return this.options('status', 'All statuses', this.statusFilter); }
+    get optionsReview() { return this.options('reviewType', 'Any review path', this.reviewFilter); }
+    get optionsFlag() { return this.makeOptions(['Open only', 'Past target date', 'No target date', 'Repeat title', 'Archived only'], 'No flag filter', this.flagFilter); }
+    options(field, placeholder, selected) { return this.makeOptions([...new Set(this.rows.map(row => row[field]))].sort((a,b) => a.localeCompare(b)), placeholder, selected); }
+    makeOptions(values, placeholder, selected) {
+        return [{ value: '', label: placeholder, selected: !selected }, ...values.map(value => ({ value, label: value, selected: canonical(value) === canonical(selected) }))];
+    }
+    get columns() { return COLS.map(([key, label]) => ({ key, label: label + (this.sortBy === key ? this.sortDirection === 1 ? ' ▲' : ' ▼' : ''), className: key === 'ageDays' ? 'num' : '' })); }
+    get filteredRows() {
+        const q = canonical(this.search);
+        return this.rows.filter(row => {
+            if (this.portfolioFilter && canonical(row.portfolio) !== canonical(this.portfolioFilter)) return false;
+            if (this.statusFilter && row.status !== this.statusFilter) return false;
+            if (this.reviewFilter && row.reviewType !== this.reviewFilter) return false;
+            if (this.flagFilter === 'Open only' && !row.open) return false;
+            if (this.flagFilter === 'Past target date' && !row.overdue) return false;
+            if (this.flagFilter === 'No target date' && !row.noTarget) return false;
+            if (this.flagFilter === 'Repeat title' && !row.repeat) return false;
+            if (this.flagFilter === 'Archived only' && !row.archived) return false;
+            return !q || [row.title, row.domain, row.architect, row.director, row.description].some(value => canonical(value).includes(q));
+        }).sort((a,b) => {
+            const x = a[this.sortBy], y = b[this.sortBy];
+            const cmp = this.sortBy === 'ageDays' ? (x ?? -1) - (y ?? -1) : clean(x).localeCompare(clean(y));
+            return cmp * this.sortDirection || clean(a.id).localeCompare(clean(b.id));
+        });
+    }
+    get hasFilteredRows() { return this.filteredRows.length > 0; }
+    get registerCount() { return `${this.filteredRows.length} of ${this.rows.length} decisions`; }
+    get repeatCount() { return this.rows.filter(row => row.repeat).length; }
+    get hasOldestRows() { return this.oldestRows.length > 0; }
+    handleSearch(event) { this.search = event.target.value; }
+    handlePortfolioFilter(event) { this.portfolioFilter = event.target.value; }
+    handleStatusFilter(event) { this.statusFilter = event.target.value; }
+    handleReviewFilter(event) { this.reviewFilter = event.target.value; }
+    handleFlagFilter(event) { this.flagFilter = event.target.value; }
+    handleReset() { this.search = ''; this.portfolioFilter = ''; this.statusFilter = ''; this.reviewFilter = ''; this.flagFilter = ''; this.sortBy = 'ageDays'; this.sortDirection = -1; }
+    handleStatusBar(event) { this.statusFilter = event.currentTarget.dataset.name; this.template.querySelector('.register-heading')?.scrollIntoView({ block: 'start' }); }
+    handleSort(event) { const key = event.currentTarget.dataset.key; if (!COLS.some(([column]) => column === key)) return; this.sortDirection = this.sortBy === key ? -this.sortDirection : 1; this.sortBy = key; }
+    handlePortfolioOpen(event) { this.dispatchEvent(new CustomEvent('portfolionavigate', { detail: { name: event.currentTarget.dataset.name } })); }
+    handleEnterpriseOpen() { this.dispatchEvent(new CustomEvent('enterpriseregister', { detail: { name: this.portfolioName } })); }
+    handleRecordOpen(event) { this[NavigationMixin.Navigate]({ type: 'standard__recordPage', attributes: { recordId: event.currentTarget.dataset.id, objectApiName: this.objectApiName, actionName: 'view' } }); }
+    async handleRefresh() { this.loading = true; try { await refreshApex(this.wiredResult); } catch (error) { this.error = error.body?.message || error.message || 'Refresh failed.'; } finally { this.loading = false; } }
 }
