@@ -1,9 +1,27 @@
+SELECT Id, Name, Source_System_ID__c
+FROM ASP_Architecture_Standard__c
+WHERE Id = 'STANDARD_RECORD_ID'
+
+
+SELECT Id, Name, StackId__r.Name,
+       StackLayerStatus__r.Name,
+       Stack_Layer_Owner__r.Name
+FROM TPM_Stack_Layer_Config__c
+WHERE Supporting_Standard__r.Zephyr_Standard_ID__c
+    = 'SOURCE_SYSTEM_ID'
+AND Supporting_Standard__c != NULL
+
 SELECT Id, Waiver_Id__c,
        Standard__r.Standard_Page_ID__c
 FROM AWP_Waiver_Relationship__c
-WHERE Standard__r.Standard_Page_ID__c != NULL
-AND Waiver_Id__c != NULL
-LIMIT 10
+WHERE Standard__r.Standard_Page_ID__c
+    = 'STANDARD_RECORD_ID'
+
+
+    SELECT Id, Name, Status__c,
+       Waiver_Expiration_Date__c, Renew_Counter__c
+FROM AWP_Architecture_Waiver_Form__c
+WHERE Id IN ('WAIVER_ID1', 'WAIVER_ID2')
 
 SELECT Id, Name, Status__c,
        Waiver_Expiration_Date__c, Renew_Counter__c
