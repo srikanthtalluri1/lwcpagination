@@ -1,11 +1,23 @@
-SELECT Id, Name,
-       Supporting_Standard__r.Zephyr_Standard_ID__c
-FROM TPM_Stack_Layer_Config__c
-WHERE Supporting_Standard__c != NULL
-AND Supporting_Standard__r.Zephyr_Standard_ID__c != NULL
-LIMIT 10
+List<TPM_Stack_Layer_Config__c> layers = [
+    SELECT Name, Supporting_Standard__r.Zephyr_Standard_ID__c
+    FROM TPM_Stack_Layer_Config__c
+    WHERE Supporting_Standard__r.Zephyr_Standard_ID__c != NULL
+    LIMIT 10
+];
 
+Set<String> ids = new Set<String>();
+for (TPM_Stack_Layer_Config__c l : layers) {
+    ids.add(l.Supporting_Standard__r.Zephyr_Standard_ID__c);
+}
 
-SELECT Id, Name, Source_System_ID__c
-FROM ASP_Architecture_Standard__c
-WHERE Source_System_ID__c IN ('ID1', 'ID2', 'ID3')
+for (ASP_Architecture_Standard__c s : [
+    SELECT Name, Source_System_ID__c
+    FROM ASP_Architecture_Standard__c
+    WHERE Source_System_ID__c IN :ids
+]) {
+    for (TPM_Stack_Layer_Config__c l : layers) {
+        if (s.Source_System_ID__c == l.Supporting_Standard__r.Zephyr_Standard_ID__c) {
+            System.debug(s.Name + ' | ' + s.Source_System_ID__c + ' | ' + l.Name);
+        }
+    }
+}
