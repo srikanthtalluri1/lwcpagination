@@ -1,6 +1,3 @@
-get selectedWaiverFilterLabel() {
-    return this.selectedWaiver === 'mywaivers' ||
-           this.selectedWaiver === 'myallwaivers'
-        ? `${this.selectedWaiverLabel} and Status`
-        : this.selectedWaiverLabel;
-}
+SELECT Id, Name, Source_System_ID__c
+FROM ASP_Architecture_Standard__c
+WHERE Source_System_ID__c != NULL
