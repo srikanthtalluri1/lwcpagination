@@ -1,3 +1,7 @@
-SELECT Id, Name, Source_System_ID__c
-FROM ASP_Architecture_Standard__c
-WHERE Source_System_ID__c != NULL
+SELECT Id, Name, StackId__r.Name,
+       Supporting_Standard__c,
+       Supporting_Standard__r.Zephyr_Standard_ID__c,
+       Inactive__c
+FROM TPM_Stack_Layer_Config__c
+WHERE Supporting_Standard__c != NULL
+AND Supporting_Standard__r.Zephyr_Standard_ID__c != NULL
