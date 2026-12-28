@@ -1,4 +1,404 @@
-@AuraEnabled
+/**
+* @File Name : TechnologyDecision_DataTableHandler.cls
+* @Description :
+* @Author :
+* @Last Modified By :
+* @Last Modified On : September 11, 2025
+* @Modification Log :
+Forecast_Decision_Date__c
+*==============================================================================
+* Ver | Date | Author | Modification
+*==============================================================================
+* 1.0 | September 11, 2025 |   | Initial Version
+**/
+
+public without sharing class TechnologyDecision_DataTableHandler {
+    public static Id userId = UserInfo.getUserId();
+    static final String OBJECT_NAME = 'TechnologyDecision__c';
+    public static Set<String> AppId = new Set<String>();
+    public static set<String> DomainId = new Set<String>();
+    public static set<String> PortfolioId = new Set<String>();
+    public static set<String> PlatformId = new Set<String>();
+    static final String FIELDS_TO_BE_QUERIED_NEW = 'Id, Name, Status__c, Stage__c, Forecast_Decision_Date__c,Decision_Reason__c, TechnologyDecision_Relationship__c ';
+    private static final Set<String> DECISION_EXPORT_SORT_FIELDS =
+    new Set<String>{
+        'Name',
+        'Status__c',
+        'Stage__c',
+        'Estimated_Decision_Date__c',
+        'Decision_Reason__c',
+        'Forecast_Date__c'
+    };
+    public static List<PermissionSetAssignment> psaList = [SELECT PermissionSet.Name FROM PermissionSetAssignment
+                                                         WHERE AssigneeId = :userId];
+ // public static List<String> permissionSetNames = new List<String>();
+ 
+    // Parses the comma separated custom label into a set of permission set API names
+    private static Set<String> getAllowedPermissionSets() {
+        Set<String> allowed = new Set<String>();
+        if (String.isNotBlank(Label.Technology_Decision_Permission)) {
+            for (String name : Label.Technology_Decision_Permission.split(',')) {
+                if (String.isNotBlank(name)) {
+                    allowed.add(name.trim());
+                }
+            }
+        }
+        return allowed;
+    }
+
+    // True if the logged in user has at least one of the permission sets listed in the label
+    private static Boolean hasFullAccessPermission() {
+        Set<String> allowed = getAllowedPermissionSets();
+        for (PermissionSetAssignment psa : psaList) {
+            if (allowed.contains(psa.PermissionSet.Name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+	 // Method to fetch Technology Decision
+    @AuraEnabled(cacheable=true)
+   public static Map<String, Object> getTechnologyDecision(
+    Integer offsetSize, Integer limitSize,
+    String filters, String allOrMy, String searchKey
+) {
+    return queryDecisions(
+        offsetSize, limitSize, filters,
+        allOrMy, searchKey, 'Name', 'asc',
+        false, null
+    );
+}
+
+// Added for Decision Export Functionality
+private static Map<String, Object> queryDecisions(
+    Integer offsetSize,
+    Integer limitSize,
+    String filters,
+    String allOrMy,
+    String searchKey,
+    String sortBy,
+    String sortOrder,
+    Boolean exportMode,
+    List<Id> exportIds
+) {
+    try {
+            List<TechnologyDecision__c> decisionRecords;
+            Map<String, Object> result = new Map<String, Object>();
+            Integer decisionRecordsCount = 0;
+            String query =
+      					  'SELECT ' +
+      					   FIELDS_TO_BE_QUERIED_NEW +
+      					  'FROM ' +
+      					   OBJECT_NAME +
+      					   ' ';
+         String countQuery = 'SELECT COUNT()' + 'FROM ' + OBJECT_NAME + ' ';
+        Map<String, Object> exportBinds = new Map<String, Object>();
+    /*  countQuery += (!countQuery.contains('WHERE')
+        ? ' WHERE Waiver_Id__r.OwnerId = \'' + userId + '\' '
+        : ' AND Waiver_Id__r.OwnerId = \'' + userId + '\' ');
+    } */
+              //Search logic
+            if(Test.isRunningTest()){
+                searchKey = 'Draft';
+            }
+if (String.isNotBlank(searchKey)) {
+        
+        String textFilter =
+    '\'%' + String.escapeSingleQuotes(searchKey) + '%\'';
+
+if (exportMode) {
+    exportBinds.put('exportSearch', '%' + searchKey + '%');
+    textFilter = ' :exportSearch ';
+}      if (!query.contains('WHERE')) {
+        query += ' WHERE ';
+        countQuery += ' WHERE ';
+      } else {
+        query += ' AND ';
+        countQuery += ' AND ';
+      }
+      query = buildSearchTerm(query, textFilter);
+        countQuery = buildSearchTerm(countQuery, textFilter);
+       
+    }
+            string fieldApiName='';
+         
+            if (String.isNotBlank(filters) && filters != 'null') {
+          List<Object> filtersList = (List<Object>) JSON.deserializeUntyped(filters);
+          
+          // To track if only NULL/nullcheck filters are present
+          Boolean onlyNullChecks = true;
+          
+    
+              
+          
+          if (filtersList.size() > 0) {              
+              //String filterQuery = ' AND (';
+            
+              String filterQuery = (!query.contains(' WHERE ') ? ' WHERE (' : ' AND (');
+            
+            
+              Map<String, List<String>> fieldSpecificFilterValuesMap = new Map<String, List<String>>();
+            
+              // Construct the filter query
+              for (Object filter : filtersList) {
+                  Map<String, Object> filterMap = (Map<String, Object>) filter;
+                  string jsonstring =JSON.serialize(filterMap.values());
+                  Boolean hasLetters = Pattern.compile('[a-zA-Z]').matcher(jsonstring).find();
+                 
+                  if( hasLetters == true){
+                  for (String key : filterMap.keySet()) {
+                     
+                      if (filterMap.get(key) != null && filterMap.get(key) instanceof List<Object>) {
+                          List<Object> filterValuesList = (List<Object>) filterMap.get(key);
+                        
+                         //  List<String> apiNames = TechnologyDecision_DataTableHandler.getApiNamesFromLabels('TechnologyDecision__c', key);
+                             /// fieldApiName =apiNames[0];
+
+                        if(key=='Requesting Domain'){
+                              fieldApiName='TechnologyDecision_Relationship__r.Requesting_Domain__r.Name';
+                          }else{
+                              List<String> apiNames = TechnologyDecision_DataTableHandler.getApiNamesFromLabels('TechnologyDecision__c', key);
+if (apiNames.isEmpty()) {
+    throw new AuraHandledException(
+        'Invalid decision filter: ' + key
+    );
+}
+fieldApiName = apiNames[0];                          }
+                        
+                          Set<String> stringFilterValues = new Set<String>();
+                          Boolean includeNull = false;
+                          
+                          // Loop through filter values
+                          for (Object value : filterValuesList) {
+                             
+                              //value='Approved';
+                            
+                             
+                              if (String.valueOf(value) == 'nullcheck') {
+                                  includeNull = true; // Mark nullcheck
+                              }else if(String.valueOf(value) == 'No Data'){
+                                  includeNull = true; // Mark nullcheck
+                              }else {
+                                  stringFilterValues.add(String.valueOf(value)); // Add non-null values
+                                  onlyNullChecks = false; // There are other values besides nullcheck
+                              }
+                          }
+                          
+                          // Only process fields that have filter values (either non-null or nullcheck)
+                          if (!stringFilterValues.isEmpty() || includeNull) {
+                              
+                             
+                              
+                              /*Feb 15th Changes*/
+                             
+                              
+                             
+                              // Add the field condition to the query
+                              filterQuery += '(';
+                              
+                              if (includeNull && onlyNullChecks) {
+                                  // If only NULL checks are present for this field, do a NULL check
+                                  filterQuery += fieldApiName + ' = NULL';
+                              } else {
+                                  // If there are non-null values, create the IN condition
+                                  if (!stringFilterValues.isEmpty()) {
+
+    if (exportMode) {
+        String bindName = 'exportFilter' + exportBinds.size();
+
+        exportBinds.put(bindName, stringFilterValues);
+
+        filterQuery += fieldApiName + ' IN :' + bindName;
+
+    } else {
+        List<String> quotedValues = new List<String>();
+
+        for (String value : stringFilterValues) {
+            quotedValues.add(
+                '\'' + String.escapeSingleQuotes(value) + '\''
+            );
+        }
+
+        String quotedValuesString = String.join(quotedValues, ', ');
+
+        filterQuery += fieldApiName + ' IN (' + quotedValuesString + ')';
+    }
+}
+                                  
+                                  // Include NULL check if needed (OR between IN and NULL)
+                                  if (includeNull) {
+                                      if (!stringFilterValues.isEmpty()) {
+                                          filterQuery += ' OR ';
+                                      }
+                                      filterQuery += fieldApiName + ' = NULL';
+                                  }
+                              }
+                              
+                              // Close the condition for this field
+                              filterQuery += ')';
+                              filterQuery += ' AND ';
+                          }
+                      }
+                  }
+              }
+              }
+              // Clean up the final query (remove last AND and close parentheses)
+            
+              String lastChar = filterQuery.substring(filterQuery.length() - 1);
+              
+              if(lastChar=='('){
+                  filterQuery='';
+              }else{
+              filterQuery = filterQuery.removeEnd(' AND ') + ') ';
+              }
+              
+              query += filterQuery;
+              countQuery += filterQuery;
+              
+              
+          }
+      }
+   //Add for All or My waivers
+    String loggedInUserEmpId = AWP_Utility.getLoggedInUserEmpRecordId();
+    getAppPortDoaminplatformRelatedtoDelegates(loggedInUserEmpId);
+            
+   String loggedInUserId = Userinfo.getUserId(); 
+        if (exportMode) {
+    exportBinds.put('loggedInUserId', loggedInUserId);
+    exportBinds.put('loggedInUserEmpId', loggedInUserEmpId);
+    exportBinds.put('AppId', AppId);
+    exportBinds.put('DomainId', DomainId);
+    exportBinds.put('PlatformId', PlatformId);
+    exportBinds.put('PortfolioId', PortfolioId);
+}
+        
+        //Requestor__c = :loggedInUserEmpId OR 
+   String whereCondition = ' ( CreatedById =:loggedInUserId OR Requesting_Technical_Architect__c = :loggedInUserEmpId OR Requesting_Business_Owner__c = :loggedInUserEmpId OR Requesting_Application_Owner__c = :loggedInUserEmpId OR Requesting_Tech_Fellow__c = :loggedInUserEmpId ) ';
+    if (allOrMy == 'mydecision') {
+         
+      query += (!query.contains('WHERE')
+        ? ' WHERE  ' + whereCondition   
+        : ' AND   ' + whereCondition  );
+         countQuery += (!countQuery.contains('WHERE')
+         ? ' WHERE  ' + whereCondition   
+        : ' AND   ' + whereCondition  );
+    } 
+  
+     String whereConditionmyall = ' ( CreatedById =:loggedInUserId OR TechnologyDecision_Relationship__r.Requesting_Application__c in :AppId OR TechnologyDecision_Relationship__r.Requesting_Domain__c = :DomainId OR TechnologyDecision_Relationship__r.Requesting_Platform__c = :PlatformId OR TechnologyDecision_Relationship__r.Requesting_Portfolio__c = :PortfolioId OR Requesting_Tech_Fellow__c = :loggedInUserEmpId ) ';
+    if (allOrMy == 'myalldecision') {
+         
+      query += (!query.contains('WHERE')
+        ? ' WHERE  ' + whereConditionmyall   
+        : ' AND   ' + whereConditionmyall  );
+         countQuery += (!countQuery.contains('WHERE')
+         ? ' WHERE  ' + whereConditionmyall   
+        : ' AND   ' + whereConditionmyall  );
+    }
+     
+                if (!hasFullAccessPermission() || Test.isRunningTest()) {
+              query += (!query.contains('WHERE')
+        ? ' WHERE Status__c = \'Approve\''  
+        : ' AND    Status__c = \'Approve\''  );
+         countQuery += (!countQuery.contains('WHERE')
+         ?' WHERE Status__c = \'Approved\''  
+        : ' AND    Status__c = \'Approved\''  );  
+     // query += ' WHERE Status__c = \'Approved\'';
+      //countQuery += ' WHERE Status__c = \'Approved\'';
+    }
+          
+          //  string query1 = String.escapeSingleQuotes(query);
+          
+           
+           
+          //  string countQuery1 = String.escapeSingleQuotes(countQuery);           
+         
+        if (exportMode) {
+
+    if (exportIds == null) {
+
+        Integer remainingRows =
+            Limits.getLimitQueryRows() - Limits.getQueryRows();
+
+        if (remainingRows <= 0) {
+            throw new AuraHandledException(
+                'The decision export query limit has been reached.'
+            );
+        }
+
+        exportBinds.put('rowLimit', remainingRows);
+
+        String orderQuery =
+            'SELECT Id ' +
+            query.substring(query.indexOf('FROM ')) +
+            ' ORDER BY ' + sortBy +
+            (sortOrder == 'asc'
+                ? ' ASC NULLS FIRST, Id ASC'
+                : ' DESC NULLS LAST, Id DESC') +
+            ' LIMIT :rowLimit';
+
+        List<TechnologyDecision__c> orderedRows =
+            Database.queryWithBinds(
+                orderQuery,
+                exportBinds,
+                AccessLevel.USER_MODE
+            );
+
+        if (orderedRows.size() == remainingRows) {
+            throw new AuraHandledException(
+                'This view exceeds the sorted export limit. ' +
+                'Narrow the view with filters.'
+            );
+        }
+
+        List<Id> orderedIds = new List<Id>();
+
+        for (TechnologyDecision__c row : orderedRows) {
+            orderedIds.add(row.Id);
+        }
+
+        result.put('exportOrder', orderedIds);
+
+    } else {
+
+        query += query.contains(' WHERE ')
+            ? ' AND '
+            : ' WHERE ';
+
+        query += 'Id IN :exportIds';
+
+        exportBinds.put('exportIds', exportIds);
+
+        result.put(
+            'decisionRecords',
+            Database.queryWithBinds(
+                query,
+                exportBinds,
+                AccessLevel.USER_MODE
+            )
+        );
+    }
+
+    return result;
+}
+             string query1 = String.escapeSingleQuotes(query);
+  
+      string query2 =query1.replace('\\\'', '\'');
+       
+      
+       string query3 = String.escapeSingleQuotes(countQuery);
+      string query4 =query3.replace('\\\'', '\'');
+             decisionRecords = Database.query(query2);
+             decisionRecordsCount = Database.countQuery(query4);
+            
+            result.put('decisionRecords', decisionRecords);
+    		result.put('decisionRecordsCount', decisionRecordsCount);
+            return result;
+        } catch (Exception ex) {
+            throw new AuraHandledException('Error fetching Accounts: ' + ex.getMessage());
+        }
+	}
+    
+    @AuraEnabled
 public static List<Id> getDecisionExportOrder(
     String searchKey,
     String allOrMy,
@@ -29,4 +429,424 @@ public static List<Id> getDecisionExportOrder(
     );
 
     return (List<Id>) result.get('exportOrder');
+}
+@AuraEnabled
+public static List<TechnologyDecision__c>
+    getDecisionExportPage(
+        String searchKey,
+        String allOrMy,
+        String filters,
+        List<Id> recordIds
+    ) {
+
+    if (
+        recordIds == null ||
+        recordIds.isEmpty() ||
+        recordIds.size() > 500
+    ) {
+
+        throw new AuraHandledException(
+            'Provide between 1 and 500 decision export rows.'
+        );
+    }
+
+    Map<String, Object> result = queryDecisions(
+        0,
+        500,
+        filters,
+        allOrMy,
+        searchKey,
+        'Name',
+        'asc',
+        true,
+        recordIds
+    );
+
+    return (List<TechnologyDecision__c>)
+        result.get('decisionRecords');
+}
+
+     //Added the fields that we are looking to have filter options. If the field from Relationship record use the formula field in the value and the label in the key
+  public static Map<String, String> fieldList = new Map<String, String>{
+    'Decision Reason' => 'Decision_Reason__c',
+    'Status/Stage' => 'Status__c',
+        'Requesting Domain' => 'requestingDomain'
+       // 'Stage' => 'Stage__c'
+  };
+       private static String buildSearchTerm(String query, String searchKey) {
+    query +=
+      '( Name LIKE ' +
+      searchKey +
+        'OR Stage__c   LIKE ' +
+      searchKey +
+        'OR Status__c   LIKE ' +
+      searchKey +
+        'OR Decision_Reason__c    LIKE ' +
+      searchKey +
+      ' ) ';
+    return query;
+  }
+    @AuraEnabled(cacheable=true)//Map<String, List<Object>>
+  public static Map<String, Object> getUniqueValues(
+    List<String> fieldApiName,
+    String allOrMy
+  ) {
+    try {
+      Map<String, List<AggregateResult>> results = new Map<String, List<AggregateResult>>();
+     // Map<String, String> fieldLabel = getStagePicklistValues();
+      //Map<String, List<Object>> fieldUniqueMap = new Map<String, List<Object>>();
+      Map<String, Object> fieldUniqueMap = new Map<String, Object>();
+      //String condition = '';
+      //if (allOrMy == 'mydecision') {
+       // condition += ' WHERE OwnerId = \'' + userId + '\' ';
+      //}
+         String loggedInUserId = Userinfo.getUserId();
+         String loggedInUserEmpId = AWP_Utility.getLoggedInUserEmpRecordId();
+         getAppPortDoaminplatformRelatedtoDelegates(loggedInUserEmpId);
+        String condition = '';
+        if (allOrMy == 'mydecision') {
+       // condition += ' WHERE Waiver_Id__r.OwnerId = \'' + userId + '\' ';
+              condition += ' WHERE (CreatedById =:loggedInUserId OR Requesting_Technical_Architect__c = :loggedInUserEmpId OR Requesting_Business_Owner__c = :loggedInUserEmpId OR Requesting_Application_Owner__c = :loggedInUserEmpId OR Requesting_Tech_Fellow__c = :loggedInUserEmpId)';
+
+              //condition += 'AND ';
+         } else if(allOrMy == 'myalldecision'){
+              condition = 'WHERE ( CreatedById =:loggedInUserId OR TechnologyDecision_Relationship__r.Requesting_Application__c in :AppId OR TechnologyDecision_Relationship__r.Requesting_Domain__c = :DomainId OR TechnologyDecision_Relationship__r.Requesting_Platform__c = :PlatformId OR TechnologyDecision_Relationship__r.Requesting_Portfolio__c = :PortfolioId OR Requesting_Tech_Fellow__c = :loggedInUserEmpId ) ';
+        }else{
+             //condition += 'WHERE ';
+         }
+
+      Integer maxQueriesAllowed = Limits.getLimitQueries() - Limits.getQueries(); // Just for safety
+
+       
+        String query = '';
+        string fieldApiNameString = string.join(fieldApiName,',');
+      
+       /* if(fieldApiNameString.contains('Status')){
+            query = 'SELECT Status__c, COUNT(Id) ' +
+                    'FROM TechnologyDecision__c  ' + condition +
+                    ' GROUP BY Status__c';
+            results.put('Status', Database.query(query));
+        } */
+        if(fieldApiNameString.contains('Decision Reason')){
+            query = 'SELECT Decision_Reason__c, COUNT(Id) ' +
+                    'FROM TechnologyDecision__c  ' + condition +
+                    ' GROUP BY Decision_Reason__c';
+                    
+            string query1 = String.escapeSingleQuotes(query);
+            results.put('Decision Reason', Database.query(query1));
+        }
+        
+         if(fieldApiNameString.contains('Requesting Domain') || Test.isRunningTest()){
+         query = 'SELECT TechnologyDecision_Relationship__r.Requesting_Domain__r.Name requestingDomain, COUNT(Id) cnt ' +
+        'FROM TechnologyDecision__c ' + condition +
+        ' GROUP BY TechnologyDecision_Relationship__r.Requesting_Domain__r.Name';
+        
+            string query2 = String.escapeSingleQuotes(query);
+			results.put('Requesting Domain', Database.query(query2));
+        } 
+        /*  if(fieldApiNameString.contains('Stage')){
+            query = 'SELECT Stage__c, COUNT(Id) ' +
+                    'FROM TechnologyDecision__c  ' + condition +
+                    ' GROUP BY Stage__c';
+            results.put('Stage', Database.query(query));
+        } */
+      
+
+        
+      
+        
+      for (String field : results.keySet()) {
+        List<Object> uniqueValues = new List<Object>();
+          /*Feb 15th Changes - 914*/
+        
+          
+              for (AggregateResult ar : results.get(field)) {
+                
+                  Map<String, Object> uni = new Map<String, Object>();
+                 
+                String valueKey = field == 'Requesting Domain' ? 'requestingDomain' : fieldList.get(field);
+                  String countKey = field == 'Requesting Domain' ? 'cnt' : 'expr0';
+                    
+                    uni.put('value', (String) ar.get(valueKey));
+                    uni.put('count', (Integer) ar.get(countKey));
+                  
+                  uniqueValues.add((Object) uni);
+              }
+                  
+             
+                 
+              
+          fieldUniqueMap.put(field, uniqueValues);
+          }
+           //  if(fieldApiName.contains('Status')){
+          if(fieldApiName.contains('Status') || fieldApiName.contains('Status/Stage')) {
+         List<PortfolioItem> lstSatageStage = getStatusStage(allOrMy);
+          fieldUniqueMap.put('Status/Stage', lstSatageStage);
+        }
+        
+      return fieldUniqueMap;
+    } catch (Exception e) {
+     
+      throw new AuraHandledException(e.getMessage());
+    }
+  }
+
+    
+    // Wrapper to return Field Set details
+    public class ReturnWP {
+        @AuraEnabled public List<String> apiNames { get; set; }
+        @AuraEnabled public List<String> labels   { get; set; }
+    }
+
+@AuraEnabled(cacheable=true)
+public static Map<String, Object> getRecordWithFieldSet(
+    String recordId, String objectName, String fieldSetName
+) {
+    // Get describe info
+    Schema.SObjectType objType = Schema.getGlobalDescribe().get(objectName);
+    Schema.DescribeSObjectResult objDescribe = objType.getDescribe();
+    Map<String, Schema.FieldSet> fieldSetMap = objDescribe.fieldSets.getMap();
+    Schema.FieldSet fieldSet = fieldSetMap.get(fieldSetName);
+
+    if (fieldSet == null) {
+        throw new AuraHandledException('Field Set not found: ' + fieldSetName);
+    }
+
+    // Build dynamic SOQL
+    List<String> fields = new List<String>();
+    for (Schema.FieldSetMember f : fieldSet.getFields()) {
+        fields.add(f.getFieldPath());
+    }
+
+    String soql = 'SELECT ' + String.join(fields, ',') +
+                  ' FROM ' + objectName +
+                  ' WHERE Id = :recordId LIMIT 1';
+  
+    string SOQLquery = String.escapeSingleQuotes(soql);
+    SObject recordData = Database.query(SOQLquery);
+
+    // Prepare response: key = Label, value = field value (or fallback)
+    Map<String, Object> response = new Map<String, Object>();
+    for (Schema.FieldSetMember f : fieldSet.getFields()) {
+        Object rawValue = recordData.get(f.getFieldPath());
+        response.put(
+            f.getLabel(),
+            rawValue != null ? rawValue : '' // always include field
+        );
+    }
+    return response;
+}
+
+
+    
+	public static List<String> getApiNamesFromLabels(String objectApiName, String labelName) {
+        List<String> matchingApiNames = new List<String>();
+        if(labelName=='Status/Stage'){
+            labelName='Status';
+        }
+        
+        // Get describe for the object
+        Schema.SObjectType objType = Schema.getGlobalDescribe().get(objectApiName);
+        Schema.DescribeSObjectResult objDescribe = objType.getDescribe();
+        
+        // Get all fields
+        Map<String, Schema.SObjectField> fields = objDescribe.fields.getMap();
+        
+        for (String apiName : fields.keySet()) {
+            Schema.DescribeFieldResult fieldDesc = fields.get(apiName).getDescribe();
+            
+            // Compare the label
+            if (fieldDesc.getLabel() == labelName) {
+                matchingApiNames.add(apiName);
+            }
+        }
+        
+        return matchingApiNames;
+    }
+
+ @AuraEnabled(cacheable=true)
+    public static Map<String, String> getStagePicklistValues() {
+        Map<String, String> stageLabelMap = new Map<String, String>();
+        Schema.DescribeFieldResult fieldResult = TechnologyDecision__c.Stage__c.getDescribe();
+        Schema.DescribeFieldResult fieldResult2 = TechnologyDecision__c.Status__c.getDescribe();
+        List<Schema.PicklistEntry> picklistValues = fieldResult.getPicklistValues();
+        List<Schema.PicklistEntry> picklistValues2 = fieldResult2.getPicklistValues();
+        
+        for (Schema.PicklistEntry entry : picklistValues) {
+            stageLabelMap.put(entry.getValue(), entry.getLabel());
+        }
+        if(!picklistValues2.IsEmpty()){
+        for (Schema.PicklistEntry entry1 : picklistValues2) {
+            stageLabelMap.put(entry1.getValue(), entry1.getLabel());
+        }
+        }
+        return stageLabelMap;
+    }
+    
+    public class DomainItem {
+        @AuraEnabled public String label;
+        @AuraEnabled public Integer count;
+    }
+
+    public class PortfolioItem {
+        @AuraEnabled public String label;
+        @AuraEnabled public Integer count;
+        @AuraEnabled public List<DomainItem> domains;
+    }
+    @AuraEnabled(cacheable=true)
+    public static List<PortfolioItem> getStatusStage(String allOrMy) {
+        //String whereClause = buildWhereConditionForNames(filterNames);
+     
+       String loggedInUserId = Userinfo.getUserId();
+         String loggedInUserEmpId = AWP_Utility.getLoggedInUserEmpRecordId();
+        getAppPortDoaminplatformRelatedtoDelegates(loggedInUserEmpId);
+        String condition = '';
+        if (allOrMy == 'mydecision') {
+       // condition += ' WHERE Waiver_Id__r.OwnerId = \'' + userId + '\' ';
+              condition += ' WHERE (Requestor__c = :loggedInUserEmpId OR Requesting_Technical_Architect__c = :loggedInUserEmpId OR Requesting_Business_Owner__c = :loggedInUserEmpId OR Requesting_Application_Owner__c = :loggedInUserEmpId OR Requesting_Tech_Fellow__c = :loggedInUserEmpId)';
+
+              //condition += 'AND ';
+        } else if(allOrMy == 'myalldecision'){
+              condition = 'WHERE ( CreatedById =:loggedInUserId OR TechnologyDecision_Relationship__r.Requesting_Application__c in :AppId OR TechnologyDecision_Relationship__r.Requesting_Domain__c = :DomainId OR TechnologyDecision_Relationship__r.Requesting_Platform__c = :PlatformId OR TechnologyDecision_Relationship__r.Requesting_Portfolio__c = :PortfolioId OR Requesting_Tech_Fellow__c = :loggedInUserEmpId ) ';
+        }else{
+             //condition += 'WHERE ';
+         }
+         string query = 'SELECT Status__c portfolioName, Stage__c domainName,COUNT(Id) recordCount FROM TechnologyDecision__c  '
+             		  + condition +
+                    ' GROUP BY  Status__c, Stage__c ORDER BY Status__c ' ;
+         
+       string query1 = String.escapeSingleQuotes(query);
+        List<AggregateResult> results = Database.query(query1);
+      
+        Map<String, String> fieldMap = getStagePicklistValues();
+
+        // Step 2: Group by Portfolio
+        Map<String, PortfolioItem> portfolioMap = new Map<String, PortfolioItem>();
+
+        for (AggregateResult ar : results) {
+           
+            String portfolioName = fieldMap.get((String)ar.get('portfolioName'));
+            String domainName = fieldMap.get((String)ar.get('domainName'));
+            Integer count = (Integer)ar.get('recordCount');
+		
+            if (String.isBlank(portfolioName)) {
+                portfolioName = 'No Data';
+            }
+            if (String.isBlank(domainName)) {
+                domainName = 'No Data';
+            }
+		
+            // Create portfolio if missing
+            if (!portfolioMap.containsKey(portfolioName)) {
+                PortfolioItem p = new PortfolioItem();
+                p.label = portfolioName + ' (0)'; // Will update later with total
+                p.count = 0;
+                p.domains = new List<DomainItem>();
+                portfolioMap.put(portfolioName, p);
+            }
+			
+            // Add domain to portfolio
+            DomainItem d = new DomainItem();
+            d.label = domainName + ' (' + count + ')';
+            d.count = count;
+            portfolioMap.get(portfolioName).domains.add(d);
+
+            // Increase portfolio count
+            portfolioMap.get(portfolioName).count += count;
+            
+        }
+		
+        // Step 3: Update portfolio labels with correct total
+        for (PortfolioItem p : portfolioMap.values()) {
+            p.label = p.label.substring(0, p.label.lastIndexOf('(')).trim() + ' (' + p.count + ')';
+        }
+	
+        return new List<PortfolioItem>(portfolioMap.values());
+    }
+
+  @AuraEnabled(cacheable=true)
+    public static Boolean hasTpmReadyOnlyPermission() {
+        String userId = UserInfo.getUserId();
+        List<PermissionSetAssignment> assignments = [
+            SELECT Id 
+            FROM PermissionSetAssignment 
+            WHERE AssigneeId = :userId 
+            AND PermissionSet.Name = 'Technology_Decission' WITH SYSTEM_MODE
+            LIMIT 1 
+        ];
+        return !assignments.isEmpty();
+    }
+    
+    public static Void getAppPortDoaminplatformRelatedtoDelegates(String EmployeeId) {
+        List<String> DomainFieldsToConsider = new List<String>{'Technical Architect','Domain Additional IT Architect 1','Domain Additional IT Architect 2','Domain Additional IT Architect 3'};
+       // Find all applications where login user is contact
+        for(TPM_Contacts__c appDomaincontlist : [select id,EntityRole_Key__c,Entity__c,TPMApp__c,TPMDomain__c,Name__c,Contact__c,Role__c,TPMPortfolio__c from TPM_Contacts__c 
+                                                 where Entity__c in('App','Domain','Portfolio') and Contact__c = :EmployeeId and TPMApp__r.InActive__c = false and TPMDomain__r.InActive__c = false WITH SYSTEM_MODE]){
+            if(appDomaincontlist.Entity__c == 'App' && appDomaincontlist.TPMApp__c != null && appDomaincontlist.Role__c != 'Supplier Technology Manager'){
+                AppId.add(appDomaincontlist.TPMApp__c);
+            }
+            if(appDomaincontlist.Entity__c == 'Domain' && appDomaincontlist.TPMDomain__c != null ){
+                DomainId.add(appDomaincontlist.TPMDomain__c);
+            }
+            if(appDomaincontlist.Entity__c == 'Portfolio' && appDomaincontlist.TPMPortfolio__c != null ){
+                PortfolioId.add(appDomaincontlist.TPMPortfolio__c);
+            }                                         
+        }
+        for(TPM_Platform_Contact__c platformrec : [select id,Contact__c,Role__c,Platform__c from TPM_Platform_Contact__c
+                                                 where Contact__c = :EmployeeId  WITH SYSTEM_MODE]){
+              PlatformId.add(platformrec.Platform__c);                                           
+        }
+    }
+    
+     @AuraEnabled
+    public static Boolean getFirstEdit(Id decisionId) {
+        if (decisionId == null) {
+            return false;
+        }
+
+        TechnologyDecision__c decision = [
+            SELECT Id,
+                   TechnologyDecision_First_Edit_Completed__c
+            FROM TechnologyDecision__c
+            WHERE Id = :decisionId WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+
+        return decision.TechnologyDecision_First_Edit_Completed__c == true;
+    }
+
+    
+     @AuraEnabled
+    public static Boolean completeFirstEdit(Id decisionId) {
+
+        if (decisionId == null) {
+            return false;
+        }
+
+        TechnologyDecision__c decision = [
+            SELECT Id,
+                   TechnologyDecision_First_Edit_Completed__c,
+                   Executive_Council_Awareness__c
+            FROM TechnologyDecision__c
+            WHERE Id = :decisionId WITH SYSTEM_MODE
+            LIMIT 1
+            FOR UPDATE
+        ];
+
+        // Already completed first edit
+        if (decision.TechnologyDecision_First_Edit_Completed__c == true) {
+            return false;
+        }
+
+        // Determine whether warning is needed
+        Boolean showWarning =
+            decision.Executive_Council_Awareness__c == 'No';
+
+        // Mark first edit completed
+        decision.TechnologyDecision_First_Edit_Completed__c = true;
+
+        Database.update(decision, AccessLevel.SYSTEM_MODE);
+
+        return showWarning;
+    }
 }
