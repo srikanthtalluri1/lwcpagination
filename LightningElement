@@ -1,8 +1,1 @@
-String textFilter =
-    '\'%' + String.escapeSingleQuotes(searchKey) + '%\'';
-
-// Added for Decision Export Functionality
-if (exportMode) {
-    exportBinds.put('exportSearch', '%' + searchKey + '%');
-    textFilter = ' :exportSearch ';
-}
+if (String.isNotBlank(filters) && filters != 'null') {
