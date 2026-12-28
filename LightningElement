@@ -1,17 +1,15 @@
+String loggedInUserEmpId = AWP_Utility.getLoggedInUserEmpRecordId();
+getAppPortDoaminplatformRelatedtoDelegates(loggedInUserEmpId);
+
+String loggedInUserId = Userinfo.getUserId();
+
 // Added for Decision Export Functionality
 if (exportMode) {
-
-    if (allOrMy == 'mydecision' ||
-        allOrMy == 'myalldecision') {
-
-        exportBinds.put('loggedInUserId', loggedInUserId);
-        exportBinds.put('loggedInUserEmpId', loggedInUserEmpId);
-    }
-
-    if (allOrMy == 'myalldecision') {
-        exportBinds.put('AppId', AppId);
-        exportBinds.put('DomainId', DomainId);
-        exportBinds.put('PlatformId', PlatformId);
-        exportBinds.put('PortfolioId', PortfolioId);
-    }
+    exportBinds.put('loggedInUserId', loggedInUserId);
+    exportBinds.put('loggedInUserEmpId', loggedInUserEmpId);
+    exportBinds.put('AppId', AppId);
+    exportBinds.put('DomainId', DomainId);
+    exportBinds.put('PlatformId', PlatformId);
+    exportBinds.put('PortfolioId', PortfolioId);
 }
+// End Decision Export Functionality
