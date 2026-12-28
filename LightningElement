@@ -1,19 +1,165 @@
-import { ShowToastEvent } from 'lightning/platformShowToastEvent';
+async handleExport() {
 
-import getDecisionExportOrder from '@salesforce/apex/TechnologyDecision_DataTableHandler.getDecisionExportOrder';
-
-import getDecisionExportPage from '@salesforce/apex/TechnologyDecision_DataTableHandler.getDecisionExportPage';
-// End Decision Export Functionality
-// Added for Decision Export Functionality
-function decisionCsvCell(value) {
-    let text = String(value ?? '');
-
-    if (
-        typeof value === 'string' &&
-        /^(?:\s*[=+@\-]|[\t\r\n])/.test(text)
-    ) {
-        text = "'" + text;
+    if (this.isExporting) {
+        return;
     }
 
-    return '"' + text.replace(/"/g, '""') + '"';
+    this.isExporting = true;
+
+    const query = {
+        searchKey: this.searchfilters,
+        allOrMy: this.selecteddecision,
+        filters: JSON.stringify(this.filters || [])
+    };
+
+    const columns = [
+        {
+            label: 'Name',
+            value: record => record.Name
+        },
+        {
+            label: 'Status',
+            value: record => record.Status__c
+        },
+        {
+            label: 'Stage',
+            value: record => record.Stage__c
+        },
+        {
+            label: 'Estimated Decision Date',
+            value: record =>
+                record.Estimated_Decision_Date__c
+        },
+        {
+            label: 'Reason',
+            value: record =>
+                record.Decision_Reason__c
+        },
+        {
+            label: 'Forecast Date',
+            value: record => {
+                const date = record.Forecast_Date__c;
+
+                if (!date) {
+                    return '';
+                }
+
+                const [year, month, day] =
+                    date.split('T')[0].split('-');
+
+                return `${month}/${day}/${year}`;
+            }
+        }
+    ];
+
+    try {
+
+        const csvRows = [
+            columns.map(column =>
+                decisionCsvCell(column.label)
+            ).join(',')
+        ];
+
+        const orderedIds = await getDecisionExportOrder({
+            ...query,
+            sortBy: this.sortBy || 'Name',
+            sortOrder: this.sortDirection || 'asc'
+        });
+
+        for (
+            let start = 0;
+            start < orderedIds.length;
+            start += 500
+        ) {
+
+            const recordIds = orderedIds.slice(
+                start,
+                start + 500
+            );
+
+            const page = await getDecisionExportPage({
+                ...query,
+                recordIds
+            });
+
+            const recordsById = new Map(
+                page.map(record => [record.Id, record])
+            );
+
+            for (const id of recordIds) {
+
+                const record = recordsById.get(id);
+
+                if (record) {
+                    csvRows.push(
+                        columns.map(column =>
+                            decisionCsvCell(
+                                column.value(record)
+                            )
+                        ).join(',')
+                    );
+                }
+            }
+        }
+
+        if (csvRows.length === 1) {
+
+            this.dispatchEvent(
+                new ShowToastEvent({
+                    title: 'No decisions to export',
+                    message:
+                        'The current view has no matching decisions.',
+                    variant: 'info'
+                })
+            );
+
+            return;
+        }
+
+        const link = this.template.querySelector(
+            '[data-export-link]'
+        );
+
+        if (!link) {
+            throw new Error('Download link not found.');
+        }
+
+        const blob = new Blob(
+            ['\uFEFF', csvRows.join('\r\n')],
+            { type: 'text/plain' }
+        );
+
+        const url = URL.createObjectURL(blob);
+
+        try {
+
+            link.href = url;
+            link.download = 'technology_decisions.csv';
+            link.click();
+
+        } finally {
+
+            setTimeout(
+                () => URL.revokeObjectURL(url),
+                1000
+            );
+        }
+
+    } catch (error) {
+
+        this.dispatchEvent(
+            new ShowToastEvent({
+                title: 'Decision export failed',
+                message:
+                    error.body?.message ??
+                    error.message ??
+                    'The decision export could not be completed.',
+                variant: 'error'
+            })
+        );
+
+    } finally {
+
+        this.isExporting = false;
+    }
 }
