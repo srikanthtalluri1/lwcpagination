@@ -1,1 +1,6 @@
-if (String.isNotBlank(filters) && filters != 'null') {
+if (apiNames.isEmpty()) {
+    throw new AuraHandledException(
+        'Invalid decision filter: ' + key
+    );
+}
+fieldApiName = apiNames[0];
