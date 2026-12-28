@@ -1,73 +1,32 @@
-string query1 = String.escapeSingleQuotes(query);
+@AuraEnabled
+public static List<Id> getDecisionExportOrder(
+    String searchKey,
+    String allOrMy,
+    String filters,
+    String sortBy,
+    String sortOrder
+) {
+    String field = String.isBlank(sortBy) ? 'Name' : sortBy;
 
+    if (field == 'recordLink') {
+        field = 'Name';
+    } else if (field == 'statusStage') {
+        field = 'Status__c';
+    }
 
-// Added for Decision Export Functionality
-if (exportMode) {
-
-    if (exportIds == null) {
-
-        Integer remainingRows =
-            Limits.getLimitQueryRows() - Limits.getQueryRows();
-
-        if (remainingRows <= 0) {
-            throw new AuraHandledException(
-                'The decision export query limit has been reached.'
-            );
-        }
-
-        exportBinds.put('rowLimit', remainingRows);
-
-        String orderQuery =
-            'SELECT Id ' +
-            query.substring(query.indexOf('FROM ')) +
-            ' ORDER BY ' + sortBy +
-            (sortOrder == 'asc'
-                ? ' ASC NULLS FIRST, Id ASC'
-                : ' DESC NULLS LAST, Id DESC') +
-            ' LIMIT :rowLimit';
-
-        List<TechnologyDecision__c> orderedRows =
-            Database.queryWithBinds(
-                orderQuery,
-                exportBinds,
-                AccessLevel.USER_MODE
-            );
-
-        if (orderedRows.size() == remainingRows) {
-            throw new AuraHandledException(
-                'This view exceeds the sorted export limit. ' +
-                'Narrow the view with filters.'
-            );
-        }
-
-        List<Id> orderedIds = new List<Id>();
-
-        for (TechnologyDecision__c row : orderedRows) {
-            orderedIds.add(row.Id);
-        }
-
-        result.put('exportOrder', orderedIds);
-
-    } else {
-
-        query += query.contains(' WHERE ')
-            ? ' AND '
-            : ' WHERE ';
-
-        query += 'Id IN :exportIds';
-
-        exportBinds.put('exportIds', exportIds);
-
-        result.put(
-            'decisionRecords',
-            Database.queryWithBinds(
-                query,
-                exportBinds,
-                AccessLevel.USER_MODE
-            )
+    if (!DECISION_EXPORT_SORT_FIELDS.contains(field)) {
+        throw new AuraHandledException(
+            'The selected decision sort column cannot be exported.'
         );
     }
 
-    return result;
+    String direction = 'desc'.equalsIgnoreCase(sortOrder)
+        ? 'desc' : 'asc';
+
+    Map<String, Object> result = queryDecisions(
+        0, 500, filters, allOrMy, searchKey,
+        field, direction, true, null
+    );
+
+    return (List<Id>) result.get('exportOrder');
 }
-// End Decision Export Functionality
