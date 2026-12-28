@@ -1,6 +1,23 @@
-if (apiNames.isEmpty()) {
-    throw new AuraHandledException(
-        'Invalid decision filter: ' + key
-    );
+if (!stringFilterValues.isEmpty()) {
+
+    if (exportMode) {
+        String bindName = 'exportFilter' + exportBinds.size();
+
+        exportBinds.put(bindName, stringFilterValues);
+
+        filterQuery += fieldApiName + ' IN :' + bindName;
+
+    } else {
+        List<String> quotedValues = new List<String>();
+
+        for (String value : stringFilterValues) {
+            quotedValues.add(
+                '\'' + String.escapeSingleQuotes(value) + '\''
+            );
+        }
+
+        String quotedValuesString = String.join(quotedValues, ', ');
+
+        filterQuery += fieldApiName + ' IN (' + quotedValuesString + ')';
+    }
 }
-fieldApiName = apiNames[0];
