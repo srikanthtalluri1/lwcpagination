@@ -1,23 +1,17 @@
-if (!stringFilterValues.isEmpty()) {
+// Added for Decision Export Functionality
+if (exportMode) {
 
-    if (exportMode) {
-        String bindName = 'exportFilter' + exportBinds.size();
+    if (allOrMy == 'mydecision' ||
+        allOrMy == 'myalldecision') {
 
-        exportBinds.put(bindName, stringFilterValues);
+        exportBinds.put('loggedInUserId', loggedInUserId);
+        exportBinds.put('loggedInUserEmpId', loggedInUserEmpId);
+    }
 
-        filterQuery += fieldApiName + ' IN :' + bindName;
-
-    } else {
-        List<String> quotedValues = new List<String>();
-
-        for (String value : stringFilterValues) {
-            quotedValues.add(
-                '\'' + String.escapeSingleQuotes(value) + '\''
-            );
-        }
-
-        String quotedValuesString = String.join(quotedValues, ', ');
-
-        filterQuery += fieldApiName + ' IN (' + quotedValuesString + ')';
+    if (allOrMy == 'myalldecision') {
+        exportBinds.put('AppId', AppId);
+        exportBinds.put('DomainId', DomainId);
+        exportBinds.put('PlatformId', PlatformId);
+        exportBinds.put('PortfolioId', PortfolioId);
     }
 }
