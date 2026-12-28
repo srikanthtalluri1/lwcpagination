@@ -1,9 +1,24 @@
-private static final Set<String> DECISION_EXPORT_SORT_FIELDS =
-    new Set<String>{
-        'Name',
-        'Status__c',
-        'Stage__c',
-        'Estimated_Decision_Date__c',
-        'Decision_Reason__c',
-        'Forecast_Date__c'
-    };
+public static Map<String, Object> getTechnologyDecision(
+    Integer offsetSize, Integer limitSize,
+    String filters, String allOrMy, String searchKey
+) {
+    return queryDecisions(
+        offsetSize, limitSize, filters,
+        allOrMy, searchKey, 'Name', 'asc',
+        false, null
+    );
+}
+
+// Added for Decision Export Functionality
+private static Map<String, Object> queryDecisions(
+    Integer offsetSize,
+    Integer limitSize,
+    String filters,
+    String allOrMy,
+    String searchKey,
+    String sortBy,
+    String sortOrder,
+    Boolean exportMode,
+    List<Id> exportIds
+) {
+    try {
