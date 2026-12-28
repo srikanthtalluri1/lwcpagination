@@ -1,15 +1,100 @@
-{
-    label: 'Forecast Decision Date',
-    value: record => {
-        const date = record.Forecast_Decision_Date__c;
+@IsTest
+static void t_decisionExport() {
+    User testUser = [
+        SELECT Id FROM User
+        WHERE LastName = 'TestUser'
+        AND EmployeeNumber = 'P4444'
+        LIMIT 1
+    ];
 
-        if (!date) {
-            return '';
+    System.runAs(testUser) {
+        TechnologyDecision__c decision =
+            new TechnologyDecision__c(
+                Name = 'Draft Export TD',
+                Status__c = 'Approve',
+                Stage__c = 'Saved',
+                Decision_Reason__c = 'New Application'
+            );
+        insert decision;
+
+        String filters = buildFilters(
+            new Map<String, List<Object>>{
+                'DecisionReason' =>
+                    new List<Object>{'New Application'}
+            }
+        );
+
+        Test.startTest();
+
+        List<Id> orderedIds =
+            TechnologyDecision_DataTableHandler
+                .getDecisionExportOrder(
+                    'Draft', 'mydecision', filters,
+                    'recordLink', 'asc'
+                );
+
+        List<TechnologyDecision__c> records =
+            TechnologyDecision_DataTableHandler
+                .getDecisionExportPage(
+                    'Draft', 'mydecision', filters,
+                    new List<Id>{decision.Id}
+                );
+
+        List<Id> descendingIds =
+            TechnologyDecision_DataTableHandler
+                .getDecisionExportOrder(
+                    'Draft', 'alldecision', null,
+                    'statusStage', 'desc'
+                );
+
+        Test.stopTest();
+
+        System.assert(orderedIds.contains(decision.Id));
+        System.assertEquals(1, records.size());
+        System.assert(descendingIds.contains(decision.Id));
+    }
+}
+
+
+
+@IsTest
+static void t_decisionExportValidation() {
+    User testUser = [
+        SELECT Id FROM User
+        WHERE LastName = 'TestUser'
+        AND EmployeeNumber = 'P4444'
+        LIMIT 1
+    ];
+
+    System.runAs(testUser) {
+        Test.startTest();
+
+        try {
+            TechnologyDecision_DataTableHandler
+                .getDecisionExportOrder(
+                    null, 'alldecision', null,
+                    'InvalidField', 'asc'
+                );
+
+            System.assert(false, 'Invalid sort should fail');
+
+        } catch (AuraHandledException ex) {
+            System.assertNotEquals(null, ex);
         }
 
-        const [year, month, day] =
-            date.split('T')[0].split('-');
+        try {
+            TechnologyDecision_DataTableHandler
+                .getDecisionExportPage(
+                    null, 'alldecision', null,
+                    new List<Id>()
+                );
 
-        return `${month}/${day}/${year}`;
+            System.assert(false, 'Empty IDs should fail');
+
+        } catch (AuraHandledException ex) {
+            System.assertNotEquals(null, ex);
+        }
+
+        Test.stopTest();
     }
-},
+}
