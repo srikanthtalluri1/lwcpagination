@@ -1,1 +1,32 @@
-public static Map<String, String> fieldList
+@AuraEnabled
+public static List<Id> getDecisionExportOrder(
+    String searchKey,
+    String allOrMy,
+    String filters,
+    String sortBy,
+    String sortOrder
+) {
+    String field = String.isBlank(sortBy) ? 'Name' : sortBy;
+
+    if (field == 'recordLink') {
+        field = 'Name';
+    } else if (field == 'statusStage') {
+        field = 'Status__c';
+    }
+
+    if (!DECISION_EXPORT_SORT_FIELDS.contains(field)) {
+        throw new AuraHandledException(
+            'The selected decision sort column cannot be exported.'
+        );
+    }
+
+    String direction = 'desc'.equalsIgnoreCase(sortOrder)
+        ? 'desc' : 'asc';
+
+    Map<String, Object> result = queryDecisions(
+        0, 500, filters, allOrMy, searchKey,
+        field, direction, true, null
+    );
+
+    return (List<Id>) result.get('exportOrder');
+}
