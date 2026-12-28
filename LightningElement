@@ -1,8 +1,1 @@
-<lightning-button
-                                                        variant="neutral"
-                                                        label="Export to Excel"
-                                                        icon-name="utility:download"
-                                                        class="slds-m-left_small"
-                                                        onclick={handleExport}
-                                                        disabled={isExporting}>
-                                                    </lightning-button>
+<a data-export-link class="slds-hide"></a>
